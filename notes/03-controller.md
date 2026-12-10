@@ -244,11 +244,14 @@ The EtherCAT bus may be physically present but not yet scanned after boot.
 * [x] Digital output writing verified
 * [x] Digital input reading verified
 
-## Next Step
+## Simulink-generated controller
 
-Replace the demo toggle logic with Simulink-generated code.
+The sibling `milking-robot` repository integrates the generated Simulink
+pulse generator in commit `4d081ca`. The functional test above documents
+the earlier GPIO toggle controller. Hardware results for the generated
+controller are still to be recorded here.
 
-Target architecture:
+Controller architecture:
 
 ```text
 GpioCommandController
