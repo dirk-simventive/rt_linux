@@ -1,0 +1,129 @@
+# CS20 Linux acquisition
+
+The camera is a DFRobot SEN0579. DFRobot identifies it as a CS20 and links
+to the Synexens resources and SDK. Confirm the attached unit's product variant
+and firmware during SDK enumeration. Keep its serial number in local capture
+metadata when needed for calibration or multi-device selection.
+
+- [DFRobot product documentation](https://wiki.dfrobot.com/sen0579/)
+- [DFRobot SEN0579 SDK distribution](https://github.com/DFRobot-dl/SDK-SEN0579)
+- [Synexens CS20 support](https://support.tofsensors.com/product/CS20.html)
+
+## Linux device identification
+
+The bench unit enumerates as USB `2222:6666`. The `lsusb` label is
+“MacAlly USB 2.0 Camera”, and the USB manufacturer descriptor says Sonix.
+The vendor SDK identifies the unit as `Synexens CS20 DUAL-FREQ`. The
+Linux video node is assigned dynamically. Check the USB ID after reconnecting.
+
+## Build and run
+
+The recorder uses the Synexens Linux x86-64 SDK 4.2.5.0 and the system
+OpenCV 4 development package. Extract the SDK into
+`.local/cs20/sdk-4.2.5.0` under the repository root so that `bin`,
+`include`, and `lib` are directly inside that directory. The SDK and
+the default build directory, `.local/cs20/build`, are Git-ignored.
+Set `CS20_SDK_PATH` or `CS20_BUILD_DIR` to override those locations.
+Start with the camera plugged in and any other camera viewers closed.
+
+From the `rt_linux` root:
+
+```bash
+bash drivers/cs20/build.sh
+bash drivers/cs20/run.sh
+```
+
+1. Wait for the color depth preview. The UI shows the delivered frame rate
+   over two-second windows and the live integration-time readback in
+   microseconds. Black pixels represent low invalid codes in the
+   preview. **Closest** shows the smallest valid depth in the displayed frame
+   in whole millimetres. A stray valid pixel can affect this minimum. The
+   recording retains all original values.
+2. Click **Record** to start a new take. Click **Stop recording** to finish it.
+3. Click **Play last** to replay the newest take from this session using its
+   host timestamps. Click **Return to live** to leave playback early.
+4. Drag the preview window edges to resize it, or use the window manager's
+   maximize control. Press **F11** for full screen and **Esc** to leave full
+   screen. Press **q**, press **Esc** in windowed mode, or close the window
+   to stop recording and exit.
+   Each take is written to a timestamped folder under `../recordings/cs20/`.
+   Pass a directory as the first argument to `run.sh` to override that root.
+
+**Skip frames: >10% beyond 5 m** starts off. Enable it before a take to
+omit entire frames with more than 10% of all pixels reporting above
+5000 mm. `Input >5 m` shows the percentage for the newest incoming frame,
+even when the preview holds the last accepted frame. Saved frames keep
+their original timestamps, including gaps
+from skipped frames. `camera.txt` logs the option and `summary.txt` logs
+the number skipped. That rule is best for a controlled scene with little
+out-of-range background. If a large background area reports beyond 5 m,
+leave it off.
+
+**Mask depth outside 0.18–1.5 m** starts off. It shows pixels outside
+that range in black in live preview and playback. When selected before
+recording, it also writes those samples as invalid depth code 0 in the new
+take. Both endpoints are included. Turbo colors run from purple at 0.18 m
+to dark red at 1.5 m with the mask on. With the mask off, the color scale
+covers 0–5 m and the recorder saves the full depth range. The input quality
+readouts and optional frame-skip rules inspect unmasked depth.
+
+**Skip frames: widespread depth jumps** also starts off. It compares each
+depth pixel with the median of its 5 × 5 neighborhood and counts differences
+greater than 1000 mm when both values are at least 100 mm. If at least 10%
+of all pixels meet that condition, the preview and recorder skip the frame
+with this option enabled. The check leaves the depth samples of accepted
+frames intact. Use it by itself when the scene has a distant background.
+The metadata records both rules, and the summary counts matches for each
+enabled rule plus the total number of distinct frames skipped.
+
+Click **SDK filters** in the upper-right of the preview to open the live
+filter panel. Turn on **SDK filtering** to enable the automatic Amplitude
+filter, then click individual filters to add or remove them in chain order.
+The panel shows the SDK's readback and reports rejected operations. **Trail**
+has its own switch. Controls are locked during a take, and `camera.txt`
+records the master switch, Trail, and the filter chain in SDK order.
+
+Acquisition explicitly requests `320 × 240` depth on every launch and uses
+the SDK's depth/IR stream. The recorder does not set an FPS target.
+The first six-second bench take delivered 116 frames at 22.53 frames/s
+with zero application queue drops. The host timestamps increased across the
+take, and the SDK timestamp field was zero.
+`depth.u16le` contains consecutive, row-major, little-endian uint16 frames.
+`frames.csv` contains the host monotonic receipt time in seconds and the SDK
+timestamp as supplied. `camera.txt` contains the camera intrinsics returned
+by the SDK when available. `summary.txt` contains the saved frame count and
+the number of frames dropped by the application's bounded callback queue.
+The C++ acquisition class keeps disk and preview work outside the SDK callback.
+
+The recorder reports SDK filter state at startup and saves it in
+`camera.txt`. To turn off the SDK trail filter if it is active, launch
+with `CS20_TRAIL_FILTER_OFF=1 bash drivers/cs20/run.sh`. On the bench CS20
+Dual-Freq, the SDK reported software filtering and trail filtering already
+off, an empty filter list, and hardware filtering unavailable.
+
+For motion comparisons, launch with `CS20_INTEGRATION_TIME=290 bash drivers/cs20/run.sh`
+or use `580` for the measured baseline at 320 × 240. The recorder checks
+the requested value against the camera's reported range and logs its readback
+in `camera.txt`. The current value can carry across preview restarts. Request
+the baseline explicitly when making a comparison take.
+
+## First wall test
+
+Use a flat matte wall that fills the image. Mount the camera perpendicular to
+the wall and measure the distance along the camera's optical axis. Keep the
+mount still and let the live view settle before recording 5–10 seconds.
+Write down the measured distance, the measurement reference on the housing
+and any obstructions or changes in lighting.
+
+Compare per-pixel medians across the recording, masking invalid samples for the
+analysis. Compare the center median to the measured distance and report the
+spread across the image. A plane tilt produces a directional depth gradient.
+Radial growth toward the edges can indicate a range-versus-axial-depth
+convention difference. Run a second take at another known distance if needed
+to separate geometry from a systematic depth error.
+
+The current replay UI reads a MAT-file containing `recording.td` and
+`recording.cords` timeseries and takes its calibration from
+`td_cameraIntrinsics`. Use the CS20 calibration for real-camera tests.
+When cord telemetry is unavailable, the replay adapter needs to represent
+that explicitly. Preserve the existing synthetic replay behavior.

@@ -1,0 +1,42 @@
+# RT Linux evaluation and camera integration
+
+The project develops robotic milking controls through model-based design and
+evaluates their deployment on real-time Linux. Read the relevant repository's
+local guidance before editing across repository boundaries.
+
+| Checkout | Responsibility |
+| --- | --- |
+| `rt_linux` | Linux real-time and EtherCAT evaluation, bench bring-up notes, and CS20 Linux camera development. |
+| `../simulink-robot-models` | MATLAB/Simulink/Stateflow source, plant and robot simulation, detection, replay, and controller code generation. Read its `AGENTS.md` before working there. |
+| `../milking-robot` | ROS 2 Jazzy and `ros2_control` runtime integration, including the generated pulse-generator controller and Beckhoff GPIO configuration. |
+
+The controller deployment path is Simulink-generated C++ → `ros2_control`
+→ `ethercat_driver_ros2` → EtherLab master → Beckhoff I/O. See
+`notes/03-controller.md` for the verified EL2008-to-EL1809 GPIO loopback and
+the status of the generated controller.
+
+A major Simulink milestone is closed-loop teat attachment driven by depth-camera
+measurements. The integrated simulation uses `harness_test.slx`, and the
+standalone detection replay UI lives in `test/subsystems/test_detection` in the
+model repository. The active numerical detection source lives in
+`models/detection` there.
+
+## CS20 camera
+
+Develop Linux acquisition for the DFRobot SEN0579 (Synexens CS20 family) in
+`drivers/cs20/`. Use the same acquisition code for deployment and offline
+capture. Store real-camera recordings under `../recordings/cs20/` outside
+the repository. Preserve the native depth frames, timestamps, calibration and
+capture settings so recordings can be replayed and compared in Simulink.
+Keep recordings, SDK binaries and device-specific identifiers local.
+
+Store the extracted Synexens Linux x86-64 SDK 4.2.5.0 in
+`.local/cs20/sdk-4.2.5.0/`. The Git-ignored `.local/cs20/` directory
+also holds the recorder build and SDK calibration cache. Keep this
+installation out of `/tmp` so it survives restarts. From the repository
+root, build with `bash drivers/cs20/build.sh` and launch with
+`bash drivers/cs20/run.sh`. Use `CS20_SDK_PATH` or `CS20_BUILD_DIR`
+to override the corresponding location.
+
+Use the bench hardware notes as historical evidence. When reporting progress,
+distinguish what the source implements from what has been run on hardware.
