@@ -76,6 +76,23 @@ bool envEnabledByDefault(const char* name, bool defaultVal)
     return defaultVal;
 }
 
+// With uvcvideo nodrop=1, incomplete USB frames reach the SDK, which reconstructs torn depth.
+std::string uvcNodropSetting()
+{
+    std::ifstream parameter("/sys/module/uvcvideo/parameters/nodrop");
+    std::string value;
+    if (!(parameter >> value)) return "unavailable";
+    return value;
+}
+
+void warnIfIncompleteFramesPassed(const std::string& nodrop)
+{
+    if (nodrop == "0") return;
+    std::cerr << "WARNING: uvcvideo nodrop=" << nodrop << ". Incomplete USB frames reach the SDK "
+              << "and produce torn depth frames.\n"
+              << "Fix: echo 0 | sudo tee /sys/module/uvcvideo/parameters/nodrop (see drivers/cs20/README.md)\n";
+}
+
 struct Frame {
     std::array<uint16_t, width * height> pixels;
     Clock::time_point received;
@@ -387,6 +404,7 @@ public:
                  << "depth_mask_min_mm=" << (maskDepthRange ? minDepthMm : 0) << '\n'
                  << "depth_mask_max_mm=" << (maskDepthRange ? maxDepthMm : 0) << '\n'
                  << "depth_mask_invalid_code=0\n"
+                 << "uvcvideo_nodrop=" << uvcNodropSetting() << '\n'
                  << "intrinsics_available=" << calibrated << '\n';
         camera.reportFilters(metadata);
         camera.reportIntegrationTime(metadata);
@@ -490,6 +508,7 @@ void showFilterPanel(const FilterState& state, bool recording, const std::string
 int main(int argc, char** argv) try {
     if (argc != 2) throw std::runtime_error("Usage: cs20-recorder RECORDINGS_DIRECTORY");
     const auto root = fs::absolute(argv[1]);
+    warnIfIncompleteFramesPassed(uvcNodropSetting());
     Camera camera;
     camera.open();
     if (const char* setting = std::getenv("CS20_INTEGRATION_TIME"))

@@ -26,6 +26,15 @@ namespace fs = std::filesystem;
 constexpr int width = 320, height = 240;
 constexpr size_t pixels = width * height;
 
+// With uvcvideo nodrop=1, incomplete USB frames reach the SDK, which reconstructs torn depth.
+std::string uvcNodropSetting()
+{
+    std::ifstream parameter("/sys/module/uvcvideo/parameters/nodrop");
+    std::string value;
+    if (!(parameter >> value)) return "unavailable";
+    return value;
+}
+
 void check(SYErrorCode code, const char* name)
 {
     if (code != SYERRORCODE_SUCCESS)
@@ -305,6 +314,10 @@ bool distinctTarget(const OwnedFrame& frame, const Options& opts, bool callback,
 
 int main(int argc, char** argv) try {
     const auto opts = parse(argc, argv);
+    const std::string nodrop = uvcNodropSetting();
+    if (nodrop != "0")
+        std::cerr << "WARNING: uvcvideo nodrop=" << nodrop << ". Incomplete USB frames reach the SDK "
+                  << "and produce torn depth frames. See drivers/cs20/README.md\n";
     const bool useCallback = opts.method == "callback";
     const bool demoPoll = opts.method == "demo-poll";
     if (fs::exists(opts.output)) {
@@ -333,7 +346,8 @@ int main(int argc, char** argv) try {
          << "\nsdk_software_filter=" << camera.softwareFilterState()
          << "\nintegration_time_min=" << camera.integrationMinimum()
          << "\nintegration_time_max=" << camera.integrationMaximum()
-         << "\nrequested_resolution=320x240\n";
+         << "\nrequested_resolution=320x240"
+         << "\nuvcvideo_nodrop=" << nodrop << '\n';
     if (opts.stream != "raw") meta << "width=320\nheight=240\n";
     meta << "primary_plane=" << (opts.stream == "raw" ? "raw" : "depth")
          << "\nprimary_encoding=uint16le row-major\nstride_field_in_SDK_descriptor=absent"
