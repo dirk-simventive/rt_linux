@@ -36,9 +36,9 @@ bash drivers/cs20/run.sh
 1. Wait for the color depth preview. The UI shows the delivered frame rate
    over two-second windows and the live integration-time readback in
    microseconds. Black pixels represent low invalid codes in the
-   preview. **Closest** shows the smallest valid depth in the displayed frame
-   in whole millimetres. A stray valid pixel can affect this minimum. The
-   recording retains all original values.
+   preview. **Depth p1** shows the first percentile of valid depth in the
+   displayed frame, in whole millimetres. It uses the active depth mask
+   when enabled. The readout does not modify recorded depth.
 2. Click **Record** to start a new take. Click **Stop recording** to finish it.
 3. Click **Play last** to replay the newest take from this session using its
    host timestamps. Click **Return to live** to leave playback early.
@@ -84,7 +84,8 @@ has its own switch. Controls are locked during a take, and `camera.txt`
 records the master switch, Trail, and the filter chain in SDK order.
 
 Acquisition explicitly requests `320 × 240` depth on every launch and uses
-the SDK's depth/IR stream. The recorder does not set an FPS target.
+the SDK's depth-only stream by default. Set `CS20_STREAM=depthir` to
+request depth + IR. The recorder does not set an FPS target.
 The first six-second bench take delivered 116 frames at 22.53 frames/s
 with zero application queue drops. The host timestamps increased across the
 take, and the SDK timestamp field was zero.
@@ -132,13 +133,15 @@ that explicitly. Preserve the existing synthetic replay behavior.
 
 For the fixed bench scene in the follow-up benchmark, the best tested
 configuration was depth-only callbacks, integration 580, and SDK software
-filtering enabled with the SDK's existing chain. Start the recorder in
-that configuration with:
+filtering enabled with the SDK's existing chain. The normal launcher uses
+that configuration:
 
 ```bash
-CS20_STREAM=depth CS20_INTEGRATION_TIME=580 CS20_SDK_FILTER=master-only \
-  CS20_SKIP_TORN=0 bash drivers/cs20/run.sh
+bash drivers/cs20/run.sh
 ```
+
+Per-run overrides remain available through `CS20_STREAM`,
+`CS20_INTEGRATION_TIME`, `CS20_SDK_FILTER`, and `CS20_SKIP_TORN`.
 
 `master-only` sets and verifies the SDK master switch and skips the recorder's
 automatic filter additions. With the optional frame skips and depth mask
