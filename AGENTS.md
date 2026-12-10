@@ -21,6 +21,12 @@ standalone detection replay UI lives in `test/subsystems/test_detection` in the
 model repository. The active numerical detection source lives in
 `models/detection` there.
 
+## Open proposal
+
+Before starting work, read
+[the teat-tracking next steps](../simulink-robot-models/docs/next-steps-teat-tracking.md)
+in the model repository and remind the developer of it until it is resolved.
+
 ## CS20 camera
 
 Develop Linux acquisition for the DFRobot SEN0579 (Synexens CS20 family) in
