@@ -154,3 +154,48 @@ resolution. A direct USB connection and a successful reference download
 are the next controlled comparison, before changing the detection pipeline.
 The link to the observed errors is unverified.
 [Synexens Viewer manual](https://support.tofsensors.com/GUI/credimensionviewer_user_guide_v4.2.4-EN.pdf#page=8)
+
+## Resume at the next CS20 bench session
+
+**Pending task: run the full 18-run stationary matrix.** The original
+matrix stopped during its first depth+IR run. The later spot checks used
+different settings and do not complete that matrix.
+
+- The latest static take saved 46 frames over about two seconds with no
+  queue drops or skipped frames. The worst frame differed by more than
+  50 mm over about 63% of reference-valid pixels, with affected pixels
+  spread across most rows. Errors came in bursts, including a late burst.
+  The take is too short to establish warm-up degradation.
+- In that take, the single-pixel minimum ranged from 32 to 544 mm while
+  the new viewer's first percentile ranged from 549 to 561 mm. The
+  readout change does not alter saved depth or affect camera acquisition.
+- A temporary probe obtained eight frames through the SDK's
+  `GetLastFrameDataSafety` API. A subsequent operator test still showed
+  tearing. The probe did not establish buffer immutability or a measured
+  improvement. Keep it outside the baseline matrix.
+- The usual recorder launch uses depth-only callbacks, integration 580,
+  and SDK software filtering with the existing chain. Frame skipping is
+  off by default. The matrix runs the independent benchmark.
+
+Close the recorder, fix the camera and target, and record the USB setup,
+ambient conditions, and time since power-on. Check the SDK log and cache
+for the 320 × 240 reference download. Record whether it succeeded for
+this setup and keep the SDK version, resolution, scene, and software
+filter fixed for the full matrix. Use the best-tested filter-on state
+as the controlled baseline:
+
+```bash
+bash drivers/cs20/build_benchmark.sh
+CS20_BENCHMARK_SDK_FILTER=on bash drivers/cs20/run_matrix.sh \
+  "../recordings/cs20/bench-stationary-$(date +%Y%m%d-%H%M%S)"
+```
+
+This runs callback, immediate-copy polling, and manufacturer-style polling
+for depth and depth+IR at 180, 400, and 580 integration units, with 300
+saved frames per run. Compare flagged frames, depth and invalid-pixel
+deviations, host delivery intervals, and row-band patterns. Preserve
+partial outputs if a run fails and rerun that condition in a new directory.
+Test warm-up separately with an uninterrupted fixed-scene capture and
+compare early and late windows under the same settings. If the SDK
+reference download still fails, record that before interpreting any
+change in tearing.
