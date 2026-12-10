@@ -33,6 +33,25 @@ bash drivers/cs20/build.sh
 bash drivers/cs20/run.sh
 ```
 
+### Skipped calibration download
+
+`run.sh` and `run_benchmark.sh` preload
+`libcs20-skip-calibration-download.so`, which both build scripts produce.
+Without the hook the SDK delivers 6 frames/s for about 21 s after start
+while it reads a calibration block from the camera EEPROM. That block
+fails its MD5 check on the bench unit, so the SDK always ends with its
+built-in default calibration. The hook answers the register accesses of
+that download thread inside the process. The SDK reaches the same default
+calibration without the slow period. The hook writes nothing to the camera.
+Other register accesses pass through unchanged. The recorder logs
+`calibration_download_hook` and `calibration_download_skipped_accesses` in
+`camera.txt`; the benchmark logs them in `benchmark.txt`. Set
+`CS20_SKIP_CALIBRATION_DOWNLOAD=0` to start with the unmodified SDK. Do not
+use the hook on a camera whose EEPROM calibration is valid: it would
+replace that camera's own calibration with the default. The hook matches
+SDK 4.2.5.0 symbols and reports itself inactive if they are missing. See
+[the measurements](benchmark.md#eeprom-calibration-and-slow-start).
+
 ### Required kernel setting: `uvcvideo nodrop=0`
 
 Set the `uvcvideo` module parameter `nodrop` to `0` before acquisition.

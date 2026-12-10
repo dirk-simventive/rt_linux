@@ -9,4 +9,6 @@ mkdir -p "$build"
 c++ -std=c++17 -Wall -Wextra -pthread -isystem "$sdk/include" \
     "$source_dir/benchmark.cpp" -L"$sdk/lib" -Wl,-rpath,"$sdk/lib" -lSynexensSDK \
     -o "$build/cs20-benchmark"
+c++ -std=c++17 -O2 -Wall -Wextra -shared -fPIC "$source_dir/skip_calibration_download.cpp" -ldl \
+    -o "$build/libcs20-skip-calibration-download.so"
 printf 'Built %s\n' "$build/cs20-benchmark"

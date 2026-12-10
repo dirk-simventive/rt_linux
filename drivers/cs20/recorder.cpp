@@ -1,4 +1,5 @@
 #include <SYSDKInterface.h>
+#include <dlfcn.h>
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgproc.hpp>
 #include <algorithm>
@@ -91,6 +92,15 @@ void warnIfIncompleteFramesPassed(const std::string& nodrop)
     std::cerr << "WARNING: uvcvideo nodrop=" << nodrop << ". Incomplete USB frames reach the SDK "
               << "and produce torn depth frames.\n"
               << "Fix: echo 0 | sudo tee /sys/module/uvcvideo/parameters/nodrop (see drivers/cs20/README.md)\n";
+}
+
+// Reports the LD_PRELOAD hook that skips the SDK calibration download (see run.sh).
+std::string calibrationDownloadHook()
+{
+    using Count = unsigned long (*)();
+    const auto count = reinterpret_cast<Count>(dlsym(RTLD_DEFAULT, "cs20_calibration_download_skipped_accesses"));
+    if (!count) return "calibration_download_hook=not-loaded\n";
+    return "calibration_download_hook=loaded\ncalibration_download_skipped_accesses=" + std::to_string(count()) + "\n";
 }
 
 struct Frame {
@@ -405,6 +415,7 @@ public:
                  << "depth_mask_max_mm=" << (maskDepthRange ? maxDepthMm : 0) << '\n'
                  << "depth_mask_invalid_code=0\n"
                  << "uvcvideo_nodrop=" << uvcNodropSetting() << '\n'
+                 << calibrationDownloadHook()
                  << "intrinsics_available=" << calibrated << '\n';
         camera.reportFilters(metadata);
         camera.reportIntegrationTime(metadata);

@@ -1,4 +1,5 @@
 #include <SYSDKInterface.h>
+#include <dlfcn.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -33,6 +34,15 @@ std::string uvcNodropSetting()
     std::string value;
     if (!(parameter >> value)) return "unavailable";
     return value;
+}
+
+// Reports the LD_PRELOAD hook that skips the SDK calibration download (see run.sh).
+std::string calibrationDownloadHook()
+{
+    using Count = unsigned long (*)();
+    const auto count = reinterpret_cast<Count>(dlsym(RTLD_DEFAULT, "cs20_calibration_download_skipped_accesses"));
+    if (!count) return "calibration_download_hook=not-loaded\n";
+    return "calibration_download_hook=loaded\ncalibration_download_skipped_accesses=" + std::to_string(count()) + "\n";
 }
 
 void check(SYErrorCode code, const char* name)
@@ -412,6 +422,7 @@ int main(int argc, char** argv) try {
     }
     depth.close(); ir.close(); frames.close(); layouts.close();
     meta << "duplicate_timestamps_skipped=" << duplicate << '\n';
+    meta << calibrationDownloadHook();
     meta << "unique_sdk_timestamps_in_saved_frames=" << sdkTimestamps.size() << '\n';
     meta.close();
     std::cout << "\nSaved " << saved << " frames to " << outDir << '\n';

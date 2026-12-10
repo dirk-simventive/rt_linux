@@ -10,3 +10,5 @@ c++ -std=c++17 -Wall -Wextra -pthread -isystem "$sdk/include" \
     "$source_dir/recorder.cpp" $(pkg-config --cflags --libs opencv4) \
     -L"$sdk/lib" -Wl,-rpath,"$sdk/lib" -lSynexensSDK \
     -o "$build/cs20-recorder"
+c++ -std=c++17 -O2 -Wall -Wextra -shared -fPIC "$source_dir/skip_calibration_download.cpp" -ldl \
+    -o "$build/libcs20-skip-calibration-download.so"

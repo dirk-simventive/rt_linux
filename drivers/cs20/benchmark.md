@@ -235,19 +235,48 @@ A diagnostic substituted the unit's own calibration through an
 `LD_PRELOAD` shim. The erased bytes were replaced by estimates, and the
 EEPROM MD5 read was overridden in the process; nothing was written to the
 camera. In four interleaved runs, the substitution did not change the
-tearing. The slow start is still open and has a lower priority than the
-tearing. Fixing it requires the factory calibration file from the
-manufacturer or an accepted local cache.
+tearing.
+
+### Skipping the download
+
+`skip_calibration_download.cpp` is an `LD_PRELOAD` hook that answers the
+register reads and writes made from `SYDeviceCS20::PBDownloadThread` in
+the process: reads return 0xFF, writes are dropped. The MD5 check fails
+at once, and the SDK uses the same default calibration as without the
+hook. Nothing is written to the camera; the thread's register switch
+(0x10:0x340 to 0x0800 and back) is also skipped. Each hooked run answered
+774 accesses (1 read and 2 writes of 0x10:0x340, and 771 EEPROM reads).
+
+In six interleaved runs of 1250 depth frames on 2026-12-10, with
+`nodrop=0`, stationary scene, SDK filter on:
+
+| Arm | First interval | Full rate from | Corrupted frames | Kernel-dropped frames |
+| --- | --- | --- | --- | --- |
+| No hook, 3 runs | 166–168 ms | 20.0–20.7 s | 0, 0, 0 | 32 in 152 s (12.6/min) |
+| Hook, 3 runs | 44 ms | first frame | 0, 0, 0 | 50 in 170 s (17.7/min) |
+
+The difference in dropped frames is not significant (Poisson rate test,
+p ≈ 0.15). Runs within each arm ranged from 6 to 24 per minute. The hook
+does not access the camera while streaming. With `nodrop=0` the SDK skips
+a dropped frame, which shows as a 66–200 ms delivery gap rather than
+corrupted depth. A further 900-frame raw capture with the hook showed no
+torn sub-images.
+
+The default calibration is still not this unit's own. Using the correct
+intrinsics requires the factory calibration file from the manufacturer or
+an accepted local cache.
 
 ## Resume at the next CS20 bench session
 
 1. Check that `cat /sys/module/uvcvideo/parameters/nodrop` prints `0` and
    that new recordings log `uvcvideo_nodrop=0`.
 2. Validate `nodrop=0` with camera or target motion in the recorder.
-3. Address the slow start (see
-   [EEPROM calibration](#eeprom-calibration-and-slow-start)). Request the
-   factory calibration for the unit and quote the EEPROM MD5, which is
-   kept locally.
+3. Check that `camera.txt` logs `calibration_download_hook=loaded`; the
+   slow start is skipped by default (see
+   [Skipping the download](#skipping-the-download)).
+4. Request the factory calibration for the unit and quote the EEPROM MD5,
+   which is kept locally. Until it is available, the recorded intrinsics
+   are the SDK default, not this unit's.
 
 The 18-run stationary matrix described above was designed to localize
 the tearing. It is no longer required for that purpose.

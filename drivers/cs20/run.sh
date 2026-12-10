@@ -15,4 +15,13 @@ export CS20_INTEGRATION_TIME="${CS20_INTEGRATION_TIME:-580}"
 export CS20_SDK_FILTER="${CS20_SDK_FILTER:-master-only}"
 export CS20_SKIP_TORN="${CS20_SKIP_TORN:-0}"
 export LD_LIBRARY_PATH="$sdk/lib:$sdk/thirdpart/opencv440/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+# Skip the SDK calibration download (about 21 s at 6 frames/s); see README.md.
+# Set CS20_SKIP_CALIBRATION_DOWNLOAD=0 to use the unmodified SDK start-up.
+if [[ "${CS20_SKIP_CALIBRATION_DOWNLOAD:-1}" != 0 ]]; then
+    if [[ ! -f "$build/libcs20-skip-calibration-download.so" ]]; then
+        echo "Missing $build/libcs20-skip-calibration-download.so; run drivers/cs20/build.sh" >&2
+        exit 1
+    fi
+    export LD_PRELOAD="$build/libcs20-skip-calibration-download.so${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
 exec "$build/cs20-recorder" "$output"
