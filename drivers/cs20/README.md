@@ -127,3 +127,21 @@ The current replay UI reads a MAT-file containing `recording.td` and
 `td_cameraIntrinsics`. Use the CS20 calibration for real-camera tests.
 When cord telemetry is unavailable, the replay adapter needs to represent
 that explicitly. Preserve the existing synthetic replay behavior.
+
+### Best tested stationary setting
+
+For the fixed bench scene in the follow-up benchmark, the best tested
+configuration was depth-only callbacks, integration 580, and SDK software
+filtering enabled with the SDK's existing chain. Start the recorder in
+that configuration with:
+
+```bash
+CS20_STREAM=depth CS20_INTEGRATION_TIME=580 CS20_SDK_FILTER=master-only \
+  CS20_SKIP_TORN=0 bash drivers/cs20/run.sh
+```
+
+`master-only` sets and verifies the SDK master switch and skips the recorder's
+automatic filter additions. With the optional frame skips and depth mask
+off, the recorder saves the SDK depth output without application-side edits.
+The stationary result still had depth corruption. See
+[the benchmark](benchmark.md) for the measured limits.

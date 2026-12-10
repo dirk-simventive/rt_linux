@@ -176,7 +176,13 @@ public:
         check(StartStreaming(id, activeStream), "StartStreaming");
         streaming = true;
 
-        if (envEnabledByDefault("CS20_SDK_FILTER", true)) {
+        const char* filter = std::getenv("CS20_SDK_FILTER");
+        if (filter && std::string(filter) == "master-only") {
+            check(SetFilter(id, true), "Enable SDK software filtering");
+            bool enabled = false;
+            check(GetFilter(id, enabled), "Read SDK software filtering");
+            if (!enabled) throw std::runtime_error("SDK software filtering is still disabled");
+        } else if (envEnabledByDefault("CS20_SDK_FILTER", true)) {
             enableDefaultFilters();
         }
     }

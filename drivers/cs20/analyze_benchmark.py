@@ -20,6 +20,31 @@ def load_depth(path: Path, width: int, height: int) -> np.ndarray:
     return values.reshape(-1, height, width)
 
 
+def valid_median(frames: np.ndarray, minimum_valid: int) -> np.ndarray:
+    valid = frames > 1  # SDK codes 0=no return, 1=saturated
+    ordered = np.sort(np.where(valid, frames, np.iinfo(np.uint16).max), axis=0)
+    counts = valid.sum(axis=0)
+    rank = np.maximum(0, (counts - 1) // 2)
+    result = np.take_along_axis(ordered, rank[None, :, :], axis=0)[0]
+    result[counts < minimum_valid] = 0
+    return result
+
+
+def frame_deviations(frames: np.ndarray, reference: np.ndarray,
+                     tolerance_mm: float) -> tuple[np.ndarray, np.ndarray]:
+    reference_valid = reference > 1
+    denom = max(1, int(reference_valid.sum()))
+    error_pct = np.zeros(len(frames))
+    new_invalid_pct = np.zeros(len(frames))
+    for i, frame in enumerate(frames):
+        valid = frame > 1
+        newly_invalid = reference_valid & ~valid
+        bad = reference_valid & valid & (np.abs(frame.astype(np.int32) - reference) > tolerance_mm)
+        error_pct[i] = 100.0 * bad.sum() / denom
+        new_invalid_pct[i] = 100.0 * newly_invalid.sum() / denom
+    return error_pct, new_invalid_pct
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
@@ -28,31 +53,55 @@ def main() -> None:
     parser.add_argument("--depth-tolerance-mm", type=float, default=50.0)
     parser.add_argument("--corrupt-threshold-pct", type=float, default=5.0,
                         help="Flag frame if depth errors or new invalids exceed this percentage of reference-valid pixels")
+    parser.add_argument("--median-window", type=int,
+                        help="Also evaluate an odd trailing median window for a stationary scene")
     args = parser.parse_args()
     path = args.directory.resolve()
     frames = load_depth(path / "depth.u16le", args.width, args.height)
     if not len(frames):
         raise ValueError("No depth frames")
+    if args.median_window is not None and (
+        args.median_window < 3 or args.median_window % 2 == 0 or args.median_window > len(frames)
+    ):
+        parser.error("--median-window must be odd and between 3 and the frame count")
 
-    valid = frames > 1  # SDK codes 0=no return, 1=saturated
-    sorted_values = np.sort(np.where(valid, frames, np.iinfo(np.uint16).max), axis=0)
-    counts = valid.sum(axis=0)
-    rank = np.maximum(0, (counts - 1) // 2)
-    reference = np.take_along_axis(sorted_values, rank[None, :, :], axis=0)[0]
-    reference_valid = counts > 0
-    reference[~reference_valid] = 0
+    timing = path / "frames.csv"
+    intervals = np.empty(0)
+    if timing.is_file() and timing.stat().st_size:
+        with timing.open(newline="") as f:
+            host_times = np.array([float(row["host_seconds"]) for row in csv.DictReader(f)])
+        if len(host_times) != len(frames) or not np.all(np.isfinite(host_times)):
+            raise ValueError("Host timestamp count or values do not match the saved depth stream")
+        intervals = np.diff(host_times)
+        if np.any(intervals <= 0):
+            raise ValueError("Host timestamps must be strictly increasing")
+    ir_path = path / "ir.u16le"
+    ir = None
+    if ir_path.is_file() and ir_path.stat().st_size:
+        ir = load_depth(ir_path, args.width, args.height)
+        if ir.shape != frames.shape:
+            raise ValueError("IR frame count does not match the saved depth stream")
+
+    reference = valid_median(frames, minimum_valid=1).astype(np.int32)
+    reference_valid = reference > 1
     denom = max(1, int(reference_valid.sum()))
-
-    error_pct = np.zeros(len(frames), dtype=np.float64)
-    new_invalid_pct = np.zeros(len(frames), dtype=np.float64)
-    for i, frame in enumerate(frames):
-        newly_invalid = reference_valid & (frame <= 1)
-        comparable = reference_valid & (frame > 1)
-        bad = comparable & (np.abs(frame.astype(np.int32) - reference.astype(np.int32)) > args.depth_tolerance_mm)
-        error_pct[i] = 100.0 * bad.sum() / denom
-        new_invalid_pct[i] = 100.0 * newly_invalid.sum() / denom
-
+    error_pct, new_invalid_pct = frame_deviations(frames, reference, args.depth_tolerance_mm)
     flagged = (error_pct > args.corrupt_threshold_pct) | (new_invalid_pct > args.corrupt_threshold_pct)
+    median_metrics = None
+    if args.median_window:
+        window = args.median_window
+        merged = np.stack([
+            valid_median(frames[end - window:end], minimum_valid=window // 2 + 1)
+            for end in range(window, len(frames) + 1)
+        ])
+        merged_error, merged_invalid = frame_deviations(merged, reference, args.depth_tolerance_mm)
+        threshold = args.corrupt_threshold_pct
+        median_metrics = (
+            len(merged),
+            np.count_nonzero(flagged[window - 1:]),
+            np.count_nonzero((merged_error > threshold) | (merged_invalid > threshold)),
+            merged_error.mean(),
+        )
     with (path / "frame_metrics.csv").open("w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["frame", "depth_error_over_tolerance_pct", "newly_invalid_pct", "flagged_corrupt"])
@@ -77,6 +126,26 @@ def main() -> None:
         f.write(f"p95_newly_invalid_pct={np.percentile(new_invalid_pct,95):.6f}\n")
         for offset in (-3170, -1585, 1585, 3170):
             f.write(f"signed_pixel_errors_within_75mm_of_{offset}={int(np.sum(np.abs(differences-offset)<=75))}\n")
+        if median_metrics is not None:
+            count, original, merged, mean_error = median_metrics
+            f.write(f"trailing_median_window={args.median_window}\n")
+            f.write(f"trailing_median_comparison_frames={count}\n")
+            f.write(f"trailing_median_input_flagged_frames={original}\n")
+            f.write(f"trailing_median_output_flagged_frames={merged}\n")
+            f.write(f"trailing_median_mean_depth_error_pct={mean_error:.6f}\n")
+            if intervals.size:
+                spans = host_times[args.median_window - 1:] - host_times[:count]
+                f.write(f"trailing_median_p50_support_span_ms={1000 * np.median(spans):.6f}\n")
+        if intervals.size:
+            f.write(f"host_delivery_fps={1 / intervals.mean():.6f}\n")
+            for percentile in (0, 50, 90, 100):
+                f.write(f"host_interval_p{percentile}_ms={1000 * np.percentile(intervals, percentile):.6f}\n")
+        if ir is not None:
+            repeated_ir = np.all(ir[1:] == ir[:-1], axis=(1, 2))
+            repeated_depth = np.all(frames[1:] == frames[:-1], axis=(1, 2))
+            f.write(f"adjacent_identical_ir_pairs={repeated_ir.sum()}\n")
+            f.write(f"adjacent_identical_depth_pairs={repeated_depth.sum()}\n")
+            f.write(f"adjacent_identical_ir_pairs_with_changed_depth={(repeated_ir & ~repeated_depth).sum()}\n")
         f.write("corruption percentage is a configurable operational threshold, not a sensor ground-truth label\n")
 
     fig, axes = plt.subplots(1, 2, figsize=(12, 4.5))

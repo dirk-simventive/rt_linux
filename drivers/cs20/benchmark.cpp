@@ -5,6 +5,7 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <filesystem>
@@ -150,11 +151,17 @@ class Camera {
     unsigned id = 0;
     ISYFrameObserver* observer = nullptr;
     std::string version, serial, firmware;
+    bool filterEnabled = false;
+    bool restoreFilter = false;
+    bool originalFilterEnabled = false;
+    SYErrorCode filterReadStatus = SYERRORCODE_SUCCESS;
     int minimumIntegration = 0, maximumIntegration = 0;
     bool initialized = false, opened = false, registered = false, streaming = false;
 public:
     ~Camera()
     {
+        if (restoreFilter && SetFilter(id, originalFilterEnabled) != SYERRORCODE_SUCCESS)
+            std::cerr << "Could not restore the SDK software filter\n";
         if (streaming) StopStreaming(id);
         if (registered) UnRegisterFrameObserver(observer);
         if (opened) CloseDevice(id);
@@ -200,8 +207,30 @@ public:
         check(StartStreaming(id, streamType(opts.stream)), "StartStreaming"); streaming = true;
         check(SetIntegralTime(id, opts.integrationTime), "SetIntegralTime");
         check(GetIntegralTime(id, actualIntegration), "Read integration time");
+        const char* filter = std::getenv("CS20_BENCHMARK_SDK_FILTER");
+        if (filter && std::string(filter) != "off" && std::string(filter) != "on")
+            throw std::runtime_error("CS20_BENCHMARK_SDK_FILTER must be on, off, or unset");
+        filterReadStatus = GetFilter(id, filterEnabled);
+        if (filter) {
+            check(filterReadStatus, "Read initial SDK software filter");
+            const bool requested = std::string(filter) == "on";
+            if (filterEnabled != requested) {
+                originalFilterEnabled = filterEnabled;
+                check(SetFilter(id, requested), "Set SDK software filter");
+                restoreFilter = true;
+                filterReadStatus = GetFilter(id, filterEnabled);
+                check(filterReadStatus, "Read SDK software filter");
+                if (filterEnabled != requested)
+                    throw std::runtime_error("SDK software filter differs from requested state");
+            }
+        }
         if (useCallback) observer.clear();
         std::cout << "integration time set to " << actualIntegration << '\n';
+    }
+    const char* softwareFilterState() const
+    {
+        if (filterReadStatus != SYERRORCODE_SUCCESS) return "unavailable";
+        return filterEnabled ? "on" : "off";
     }
     unsigned idValue() const { return id; }
     const std::string& sdkVersion() const { return version; }
@@ -301,9 +330,12 @@ int main(int argc, char** argv) try {
          << "\nrequested_integration_time=" << opts.integrationTime << "\nactual_integration_time=" << actualIntegration
          << "\nsdk_version=" << camera.sdkVersion() << "\ncamera_serial=" << camera.deviceSerial()
          << "\ncamera_firmware=" << camera.deviceFirmware()
+         << "\nsdk_software_filter=" << camera.softwareFilterState()
          << "\nintegration_time_min=" << camera.integrationMinimum()
          << "\nintegration_time_max=" << camera.integrationMaximum()
-         << "\nwidth=320\nheight=240\nprimary_plane=" << (opts.stream == "raw" ? "raw" : "depth")
+         << "\nrequested_resolution=320x240\n";
+    if (opts.stream != "raw") meta << "width=320\nheight=240\n";
+    meta << "primary_plane=" << (opts.stream == "raw" ? "raw" : "depth")
          << "\nprimary_encoding=uint16le row-major\nstride_field_in_SDK_descriptor=absent"
          << "\nSDK frame offsets are descriptor-order tightly-packed sizes; checked against m_nBuffferLength\n";
     long long lastTimestamp = std::numeric_limits<long long>::min();

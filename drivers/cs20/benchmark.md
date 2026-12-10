@@ -98,5 +98,59 @@ The interrupted callback depth+IR capture at integration 180 contains 33
 complete depth planes and 33 IR planes, with empty timing and descriptor
 logs. None of its depth frames exceeded the threshold against its own
 median. The shorter sample and missing metadata prevent a like-for-like
-comparison. Integration 400, completed depth+IR runs, and RAW capture are
-still open. The root cause of the apparent frame tearing is unresolved.
+comparison. Integration 400 was outside the scope of this first pass. The follow-up
+measurements below include complete depth+IR and RAW runs.
+
+## Follow-up capture and mitigation
+
+The follow-up bench scene had substantially more depth variation than the
+earlier stationary runs. Each row is a separate 300-frame callback run at
+320 × 240, with deviations measured against that take's own temporal median.
+There were no application callback queue overflows.
+
+| Stream | Integration | SDK software filter | Flagged | Mean pixels with depth error >50 mm |
+| --- | ---: | --- | ---: | ---: |
+| Depth + IR | 180 | Not logged | 300/300 | 37.09% |
+| Depth | 180 | Not logged | 300/300 | 29.34% |
+| Depth | 180 | Off, confirmed | 300/300 | 22.36% |
+| Depth | 580 | Off, confirmed | 194/300 | 8.25% |
+| Depth | 580 | Off, repeat | 295/300 | 12.06% |
+| Depth | 580 | On, confirmed | 78/300 | 5.36% |
+
+Depth + IR returned 150 byte-identical adjacent IR pairs out of 299, with
+different depth planes for all of those pairs. That does not establish a
+one-to-one mapping between new native acquisitions and SDK callback
+deliveries.
+
+The separate 300-frame RAW callback run returned one 640 × 1920
+`uint16` descriptor per callback with no trailing bytes. The SDK's
+320 × 240 resolution request is separate from the packed RAW dimensions
+reported in `layout.csv`. RAW had the same short and long delivery
+intervals as processed depth (median 44.4 and 166.5 ms). The gaps therefore
+also occur on the RAW path. The observation does not identify their
+cause or validate the contents of the RAW payload.
+
+Set `CS20_BENCHMARK_SDK_FILTER=on` or `off` to request and verify the master
+switch for a benchmark run. The benchmark restores the previous switch
+state on normal shutdown. The analyzer now reports host delivery timing
+and adjacent identical IR/depth planes when those inputs are available.
+
+Use `--median-window 5` to evaluate a trailing five-frame median on a fixed
+scene. It requires a majority of valid samples per pixel and reports the
+comparison without writing a filtered recording. On the best filtered run,
+the median reduced flagged frames from 74 to 67 of the same 296 frames.
+The median window covered about 178 ms at the median. On the depth+IR run
+it left all 296 comparable frames flagged. This is insufficient evidence
+for adding temporal filtering to moving-camera detection.
+
+A local outlier cutoff also separated the earlier stationary captures but
+would have rejected every frame in several recent recorded takes. There is
+no validated universal cutoff for the live scene.
+
+The Linux SDK repeatedly logged `PBDownload MD5 failed` followed by the
+download thread exiting. The writable SDK `parameters` directory was empty.
+Synexens documents a separate internal reference download for each
+resolution. A direct USB connection and a successful reference download
+are the next controlled comparison, before changing the detection pipeline.
+The link to the observed errors is unverified.
+[Synexens Viewer manual](https://support.tofsensors.com/GUI/credimensionviewer_user_guide_v4.2.4-EN.pdf#page=8)
