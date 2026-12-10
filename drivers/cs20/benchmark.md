@@ -155,47 +155,99 @@ are the next controlled comparison, before changing the detection pipeline.
 The link to the observed errors is unverified.
 [Synexens Viewer manual](https://support.tofsensors.com/GUI/credimensionviewer_user_guide_v4.2.4-EN.pdf#page=8)
 
+## Root cause of the tearing: incomplete USB frames
+
+Measured on 2026-12-10 with SDK 4.2.5.0, Linux 7.0, a static scene,
+integration 580, and SDK software filtering on.
+
+**Transport.** The SDK first tries direct libusb access to the camera.
+Without write access to the USB device node, that attempt fails with
+`EACCES` (`uvc_find_device error:-4` in the SDK log). The SDK then reads
+`/dev/videoN` through the kernel `uvcvideo` driver. The camera streams
+over a USB 2.0 bulk endpoint. Each V4L2 buffer holds one 640 × 480 uint16
+phase sub-image (614400 bytes). The kernel delivered 45.1 buffers/s
+(median interval 22.2 ms), and the SDK delivered 22.54 depth frames/s
+(44.4 ms). A RAW callback holds four sub-images (640 × 1920). Successive
+RAW callbacks replace one pair of sub-images and carry the other pair over,
+so each sub-image contributes to two consecutive depth frames.
+
+**Failure.** Occasionally the host receives a frame with part of its data
+missing. `uvcvideo` then returns the buffer with `V4L2_BUF_FLAG_ERROR` and a
+short `bytesused`; the observed shortfall was 288–4192 bytes. With the
+kernel default `nodrop=1`, the buffer reaches the application. The SDK
+ignores the flag and reconstructs depth from it.
+
+**Evidence.**
+
+- In the depth-only runs, 15 of 16 corruption events were pairs of
+  consecutive frames with the same damage mask (intersection over union
+  about 0.95).
+- In RAW captures, each event was one sub-image that was correct down to a
+  row and different from there to the end of the image.
+- In a 700-callback RAW capture traced with `strace`, five torn sub-images
+  matched the five error-flagged V4L2 buffers at a constant time offset
+  (1.68 ± 0.04 s). The two other torn sub-images occurred during the
+  calibration download window, where the trace did not decode every
+  buffer.
+- Shifting each torn sub-image by the reported number of missing bytes
+  reduced its mean deviation from the temporal median from 8.6–15.6 counts
+  to 0.6–0.7 counts, the noise level. The data after the loss point is
+  therefore intact but displaced. The displacement corrupts the phase and
+  produces row bands of depth errors near ±1585 and ±3170 mm.
+
+**Fix.** With `uvcvideo nodrop=0`, the kernel requeues flagged buffers.
+The SDK then skips the affected depth output and leaves a gap of about
+133 ms. It keeps the phase order.
+
+| Condition | Flagged depth frames per 900 | Mean pixels >50 mm | Torn RAW sub-images |
+| --- | ---: | ---: | ---: |
+| `nodrop=1`, four runs | 9, 12, 4, 4 | 0.31–0.75% | 7 of 700 callbacks |
+| `nodrop=0`, two runs | 0, 0 | 0.06% | 0 of 700 callbacks |
+
+With `nodrop=0`, about 20 pixels per frame still differ by about ±1585 mm.
+They are the same roughly 200 pixels on depth edges with a median step of
+1.4 m. These are mixed pixels, not tearing. The kernel still discarded
+about one incomplete frame per 25 s. Moving scenes have not yet been
+tested with `nodrop=0`.
+
+## EEPROM calibration and slow start
+
+At startup the SDK looks for a calibration cache in
+`<working directory>/parameters/320_240_<serial>`. It accepts the cache
+only if the file's MD5 matches an MD5 stored in the camera EEPROM (I²C
+device 0x50, addresses 0x400–0x40f). Without a valid cache, a thread reads
+the 771-byte calibration protobuf (EEPROM 0x418–0x71a) one register at a
+time.
+
+On the bench unit, that block contains bytes with the value 0xFF at fixed
+addresses in two dependent tables. Two runs read the same bytes, and every
+register read reported success. The MD5 check therefore fails on every
+launch (`PBDownload MD5 failed`). The SDK then uses a default calibration
+of a reference unit that is built into the library.
+
+While the download runs, for about 21 s after streaming starts, the SDK
+delivers depth at a fixed 6 frames/s (166 ms). After that it delivers
+22.5 frames/s. This accounts for the 166 ms intervals in the earlier
+results. With an accepted cache, delivery was 22.5 frames/s from the first
+frame.
+
+A diagnostic substituted the unit's own calibration through an
+`LD_PRELOAD` shim. The erased bytes were replaced by estimates, and the
+EEPROM MD5 read was overridden in the process; nothing was written to the
+camera. In four interleaved runs, the substitution did not change the
+tearing. The slow start is still open and has a lower priority than the
+tearing. Fixing it requires the factory calibration file from the
+manufacturer or an accepted local cache.
+
 ## Resume at the next CS20 bench session
 
-**Pending task: run the full 18-run stationary matrix.** The original
-matrix stopped during its first depth+IR run. The later spot checks used
-different settings and do not complete that matrix.
+1. Check that `cat /sys/module/uvcvideo/parameters/nodrop` prints `0` and
+   that new recordings log `uvcvideo_nodrop=0`.
+2. Validate `nodrop=0` with camera or target motion in the recorder.
+3. Address the slow start (see
+   [EEPROM calibration](#eeprom-calibration-and-slow-start)). Request the
+   factory calibration for the unit and quote the EEPROM MD5, which is
+   kept locally.
 
-- The latest static take saved 46 frames over about two seconds with no
-  queue drops or skipped frames. The worst frame differed by more than
-  50 mm over about 63% of reference-valid pixels, with affected pixels
-  spread across most rows. Errors came in bursts, including a late burst.
-  The take is too short to establish warm-up degradation.
-- In that take, the single-pixel minimum ranged from 32 to 544 mm while
-  the new viewer's first percentile ranged from 549 to 561 mm. The
-  readout change does not alter saved depth or affect camera acquisition.
-- A temporary probe obtained eight frames through the SDK's
-  `GetLastFrameDataSafety` API. A subsequent operator test still showed
-  tearing. The probe did not establish buffer immutability or a measured
-  improvement. Keep it outside the baseline matrix.
-- The usual recorder launch uses depth-only callbacks, integration 580,
-  and SDK software filtering with the existing chain. Frame skipping is
-  off by default. The matrix runs the independent benchmark.
-
-Close the recorder, fix the camera and target, and record the USB setup,
-ambient conditions, and time since power-on. Check the SDK log and cache
-for the 320 × 240 reference download. Record whether it succeeded for
-this setup and keep the SDK version, resolution, scene, and software
-filter fixed for the full matrix. Use the best-tested filter-on state
-as the controlled baseline:
-
-```bash
-bash drivers/cs20/build_benchmark.sh
-CS20_BENCHMARK_SDK_FILTER=on bash drivers/cs20/run_matrix.sh \
-  "../recordings/cs20/bench-stationary-$(date +%Y%m%d-%H%M%S)"
-```
-
-This runs callback, immediate-copy polling, and manufacturer-style polling
-for depth and depth+IR at 180, 400, and 580 integration units, with 300
-saved frames per run. Compare flagged frames, depth and invalid-pixel
-deviations, host delivery intervals, and row-band patterns. Preserve
-partial outputs if a run fails and rerun that condition in a new directory.
-Test warm-up separately with an uninterrupted fixed-scene capture and
-compare early and late windows under the same settings. If the SDK
-reference download still fails, record that before interpreting any
-change in tearing.
+The 18-run stationary matrix described above was designed to localize
+the tearing. It is no longer required for that purpose.

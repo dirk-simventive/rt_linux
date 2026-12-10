@@ -41,5 +41,7 @@ to override the corresponding location.
 Use the bench hardware notes as historical evidence. When reporting progress,
 distinguish what the source implements from what has been run on hardware.
 
-For the next CS20 bench session, start with the pending full-matrix handoff
-in [the benchmark notes](drivers/cs20/benchmark.md#resume-at-the-next-cs20-bench-session).
+CS20 acquisition requires the kernel setting `uvcvideo nodrop=0`; with
+`nodrop=1` incomplete USB frames produce torn depth. For the next CS20
+bench session, start with the handoff in
+[the benchmark notes](drivers/cs20/benchmark.md#resume-at-the-next-cs20-bench-session).

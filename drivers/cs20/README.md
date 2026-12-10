@@ -33,6 +33,25 @@ bash drivers/cs20/build.sh
 bash drivers/cs20/run.sh
 ```
 
+### Required kernel setting: `uvcvideo nodrop=0`
+
+Set the `uvcvideo` module parameter `nodrop` to `0` before acquisition.
+Otherwise the SDK reconstructs depth from incomplete USB frames and
+produces torn frames. See
+[the root cause](benchmark.md#root-cause-of-the-tearing-incomplete-usb-frames).
+Apply it immediately (until reboot), then make it persistent:
+
+```bash
+echo 0 | sudo tee /sys/module/uvcvideo/parameters/nodrop
+echo 'options uvcvideo nodrop=0' | sudo tee /etc/modprobe.d/uvcvideo-nodrop.conf
+```
+
+The setting affects every UVC camera on the host. It makes the kernel
+requeue frames it has flagged as incomplete instead of returning them.
+The recorder and benchmark print a warning at startup when the value is
+not `0`. They log it as `uvcvideo_nodrop` in `camera.txt` and
+`benchmark.txt`.
+
 1. Wait for the color depth preview. The UI shows the delivered frame rate
    over two-second windows and the live integration-time readback in
    microseconds. Black pixels represent low invalid codes in the
@@ -146,5 +165,23 @@ Per-run overrides remain available through `CS20_STREAM`,
 `master-only` sets and verifies the SDK master switch and skips the recorder's
 automatic filter additions. With the optional frame skips and depth mask
 off, the recorder saves the SDK depth output without application-side edits.
-The stationary result still had depth corruption. See
-[the benchmark](benchmark.md) for the measured limits.
+With `uvcvideo nodrop=1`, the stationary result still had depth corruption.
+With `nodrop=0`, two 900-frame stationary depth runs had no flagged frames.
+See [the benchmark](benchmark.md) for the measurements.
+
+## Recordings made before 2026-12-10
+
+Recordings made before the `nodrop=0` setting can contain torn depth
+frames. Torn frames usually come in consecutive pairs. Recordings made
+before the recorder logged `uvcvideo_nodrop` in `camera.txt` should be
+treated as recorded with `nodrop=1`.
+
+The intrinsics in `camera.txt` of all recordings to date are not this
+camera's own calibration. The calibration block in the bench unit's
+EEPROM fails its MD5 check. The SDK then uses a default calibration of a
+reference unit that is built into the SDK library. The bench unit's
+EEPROM intrinsics differ from those defaults by about 1.2% in fx, 1.6% in
+fy, and 1–2 px in the principal point. The intrinsics fields of the
+EEPROM block are intact. The values and a raw dump are kept locally in
+`.local/cs20/eeprom-calibration/`. See
+[the calibration finding](benchmark.md#eeprom-calibration-and-slow-start).
