@@ -10,6 +10,10 @@ local guidance before editing across repository boundaries.
 | `../simulink-robot-models` | MATLAB/Simulink/Stateflow source, plant and robot simulation, detection, replay, and controller code generation. Read its `AGENTS.md` before working there. |
 | `../milking-robot` | ROS 2 Jazzy and `ros2_control` runtime integration, including the generated pulse-generator controller and Beckhoff GPIO configuration. |
 
+To set up a machine (EtherLab master, ICube `ethercat_driver_ros2`, CS20
+camera), follow `docs/platform-preparation.md`. Keep it current when
+platform setup changes.
+
 The controller deployment path is Simulink-generated C++ → `ros2_control`
 → `ethercat_driver_ros2` → EtherLab master → Beckhoff I/O. See
 `notes/03-controller.md` for the verified EL2008-to-EL1809 GPIO loopback and

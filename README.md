@@ -1,3 +1,8 @@
+# RT Linux evaluation
+
+To prepare a new control platform (EtherCAT master, ROS 2 EtherCAT stack,
+CS20 camera), follow [docs/platform-preparation.md](docs/platform-preparation.md).
+
 # Depth recording and tuning workflow
 1. In Simulink, run `harness_test.slx` to produce a synthetic depth recording MAT-file.
 2. For a real CS20 take, run `bash drivers/cs20/run.sh` from this repository root.
