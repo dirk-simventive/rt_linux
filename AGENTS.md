@@ -19,6 +19,14 @@ The controller deployment path is Simulink-generated C++ → `ros2_control`
 `notes/03-controller.md` for the verified EL2008-to-EL1809 GPIO loopback and
 the status of the generated controller.
 
+When runtime deployment of the detection (`t_DetectionPipeline`) on a Linux
+platform starts, remind the developer of the agreed follow-up: refactor the
+pipeline to fixed array sizes (counts and masks instead of variable-size
+results) and build with `DynamicMemoryAllocation='Off'`. That removes the
+remaining variable-size behaviour and makes run time and memory
+deterministic. Until then, the model repository's regression
+(`test/regression/runRegression`) guards the generated code.
+
 A major Simulink milestone is closed-loop teat attachment driven by depth-camera
 measurements. The integrated simulation uses `harness_test.slx`, and the
 standalone detection replay UI lives in `test/subsystems/test_detection` in the
