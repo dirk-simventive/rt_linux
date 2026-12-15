@@ -1,0 +1,134 @@
+#include "take.hpp"
+#include "detection.hpp"
+#include <thread>
+
+int main(int argc, char** argv) try {
+    int limit = 0;
+    if (argc == 4 && std::string(argv[2]) == "--frames") {
+        limit = std::stoi(argv[3]);
+        if (limit <= 0) throw std::runtime_error("Expected a positive frame count");
+    } else if (argc != 2) {
+        throw std::runtime_error("Usage: cs20-live RECORDINGS_DIRECTORY [--frames N]");
+    }
+    const fs::path root = argv[1];
+    TimedTake take;
+    bool show = !limit || envEnabledByDefault("CS20_SHOW", false);
+    bool upsideDown = envEnabledByDefault("CS20_UPSIDE_DOWN", true);
+    const bool maskRange = envEnabledByDefault("CS20_DEPTH_MASK", true);
+    std::cout << "depth_mask=" << (maskRange ? "180-1500 mm" : "off") << std::endl;
+    const auto nodrop = uvcNodropSetting();
+    std::cout << "uvcvideo_nodrop=" << nodrop << std::endl;
+    if (nodrop != "0") throw std::runtime_error("Live tracking requires uvcvideo nodrop=0");
+
+    Camera camera;
+    camera.open();
+    if (auto setting = std::getenv("CS20_INTEGRATION_TIME"))
+        camera.configureIntegrationTime(setting);
+    camera.reportIntegrationTime(std::cout);
+    camera.reportFilters(std::cout);
+    SYIntrinsics intr{};
+    if (!camera.intrinsics(intr)) throw std::runtime_error("No 320x240 intrinsics");
+    double k[] = {intr.m_fltFocalDistanceX, intr.m_fltFocalDistanceY, 0, 0};
+    auto updateOrientation = [&] {
+        k[2] = upsideDown ? W+1.0-intr.m_fltCenterPointX : intr.m_fltCenterPointX;
+        k[3] = upsideDown ? H+1.0-intr.m_fltCenterPointY : intr.m_fltCenterPointY;
+        for (double v : k)
+            if (!std::isfinite(v) || v <= 0) throw std::runtime_error("Invalid camera intrinsics");
+        std::cout << "tracker_rotation_deg=" << (upsideDown ? 180 : 0) << std::endl;
+    };
+    updateOrientation();
+
+    constexpr auto title = "CS20 live";
+    if (show) cv::namedWindow(title, cv::WINDOW_AUTOSIZE);
+    bool reset = true;
+    int n = 0, tracked = 0, gaps = 0, candidates = 0, measured = 0, startup = 0;
+    size_t skipped = 0;
+    double total = 0, peak = 0, fps = 0;
+    auto first = Clock::now(), last = first;
+    Clock::time_point lastSpace{}, lastFlip{};
+    bool quit = false;
+    while (!limit || n < limit) {
+        unsigned lost = 0;
+        auto beforeDrain = Clock::now();
+        auto frames = camera.take(lost);
+        // Persist the whole queue before masking or rotating the newest image.
+        take.update(frames,lost,beforeDrain);
+        if (quit && !take.active()) break;
+        if (frames.empty()) {
+            if (Clock::now()-last > std::chrono::seconds(5))
+                throw std::runtime_error("No depth frames for five seconds");
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        } else {
+            // Prefer a fresh view to playing a backlog after a UI stall.
+            auto& frame = frames.back();
+            if (!n) startup = lost + frames.size()-1;
+            else skipped += lost + frames.size()-1;
+            const double dt = std::chrono::duration<double>(frame.received-last).count();
+            if (!n) first = frame.received;
+            else if (dt > 0.065) ++gaps;
+            last = frame.received;
+            const double elapsed = std::chrono::duration<double>(last-first).count();
+            if (elapsed > 0) fps = n / elapsed;
+            cv::Mat depth(H,W,CV_16U,frame.pixels.data());
+            if (maskRange) {
+                for (auto& z : frame.pixels)
+                    if (z < minDepthMm || z > maxDepthMm) z = 0;
+            }
+            double ms;
+            auto r = detect(depth,k,reset || dt > 0.5,ms,upsideDown);
+            reset = false;
+            total += ms;
+            peak = std::max(peak,ms);
+            ++n;
+            candidates += r.count > 0;
+            measured += std::count(r.status,r.status+4,2) == 4;
+            if (r.status[0] && r.status[1] && r.status[2] && r.status[3]) ++tracked;
+            if (n == 1) std::cout << calibrationDownloadHook() << std::flush;
+            auto text = cv::format("LIVE    %d    %.1f fps    %.2f ms    skipped %zu",n,fps,ms,skipped);
+            auto view = r.display(depth,k,text,true);
+            if (maskRange) cv::putText(view,"0.18 - 1.50 m",{700,786},0,.62,{255,255,255},1,cv::LINE_AA);
+            if (show && !limit) {
+                cv::copyMakeBorder(view,view,0,45,0,0,cv::BORDER_CONSTANT,
+                                   take.active() ? cv::Scalar(30,35,175) : cv::Scalar(51,80,25));
+                cv::putText(view,take.status(),{18,836},0,.70,{255,255,255},2,cv::LINE_AA);
+            }
+            if (show && !limit && !take.active())
+                cv::putText(view,upsideDown ? "F flip: 180 deg" : "F flip: 0 deg",
+                            {770,836},0,.58,{255,255,255},1,cv::LINE_AA);
+            if (show) cv::imshow(title,view);
+        }
+        if (show) {
+            int key = cv::waitKey(1);
+            if (key == ' ' && !limit && !quit && n) {
+                const auto now = Clock::now();
+                // Ignore OS key repeat, including repeats across a take boundary.
+                if (now-lastSpace > std::chrono::milliseconds(300))
+                    take.trigger(root,camera,upsideDown,maskRange,now);
+                lastSpace = now;
+            }
+            if ((key == 'f' || key == 'F') && !limit && !take.active()) {
+                const auto now = Clock::now();
+                if (now-lastFlip > std::chrono::milliseconds(750)) {
+                    upsideDown = !upsideDown;
+                    updateOrientation();
+                    reset = true;
+                }
+                lastFlip = now;
+            }
+            if (key == 'r') reset = true;
+            if (key == 'q' || key == 27 || cv::getWindowProperty(title,cv::WND_PROP_VISIBLE)<1) {
+                if (!take.active()) break;
+                quit = true; // Finish the four-second take before exiting.
+                show = false;
+            }
+        }
+    }
+    std::cout << "frames=" << n << " fps=" << fps << " skipped=" << skipped
+              << " startup_discarded=" << startup << " candidate_frames=" << candidates
+              << " all_measured=" << measured << " gaps_over_65ms=" << gaps << " constellation_frames=" << tracked
+              << " detection_mean_ms=" << total/std::max(n,1) << " peak_ms=" << peak << std::endl;
+    return 0;
+} catch (const std::exception& e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}

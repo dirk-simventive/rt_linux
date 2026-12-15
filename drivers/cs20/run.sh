@@ -5,7 +5,11 @@ source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 local_dir="$source_dir/../../.local/cs20"
 sdk=${CS20_SDK_PATH:-"$local_dir/sdk-4.2.5.0"}
 build=${CS20_BUILD_DIR:-"$local_dir/build"}
-output=${1:-"$source_dir/../../../recordings/cs20"}
+root="$source_dir/../../../recordings/cs20"
+if [[ ${1:-} == --replay ]]; then
+    exec "$local_dir/tracker/cs20_tracker" "$@"
+fi
+output=${1:-"$root"}
 output=$(realpath -m -- "$output")
 # The SDK writes its calibration cache relative to the working directory.
 cd -- "$sdk/bin"
@@ -23,5 +27,9 @@ if [[ "${CS20_SKIP_CALIBRATION_DOWNLOAD:-1}" != 0 ]]; then
         exit 1
     fi
     export LD_PRELOAD="$build/libcs20-skip-calibration-download.so${LD_PRELOAD:+:$LD_PRELOAD}"
+fi
+if [[ ${1:-} == --live ]]; then
+    shift
+    exec "$build/cs20-live" "$(realpath -m -- "$root")" "$@"
 fi
 exec "$build/cs20-recorder" "$output"

@@ -204,3 +204,118 @@ fy, and 1–2 px in the principal point. The intrinsics fields of the
 EEPROM block are intact. The values and a raw dump are kept locally in
 `.local/cs20/eeprom-calibration/`. See
 [the calibration finding](benchmark.md#eeprom-calibration-and-slow-start).
+
+## Standalone tracking replay
+
+Run from the root of `rt_linux` on x86-64 Linux. The build needs the sibling
+`../simulink-robot-models` checkout, MATLAB with MATLAB Coder (tested on
+R2025b), g++, pkg-config and OpenCV 4 development files. The executable runs
+without MATLAB, ROS or the camera SDK.
+
+```bash
+bash drivers/cs20/tracker/build.sh
+take=../recordings/cs20/20261210-204739-0
+tracker=.local/cs20/tracker/cs20_tracker
+"$tracker" --replay "$take"
+```
+
+Space toggles pause, N advances one frame and pauses, R restarts with a
+fresh track and Q exits. The final frame stays on screen. Playback uses
+host timestamp intervals and processes every frame, so it can slow down.
+The display reports source FPS and detection time excluding rendering.
+White rings mark candidates. Green means measured and amber means predicted.
+The outline connects T1–T4. ID score describes the current four-tip
+identification, so a tracked constellation can persist with a low score.
+
+For headless use, export a one-based frame to a new file, or compare the
+native outputs with interpreted MATLAB (requires Python 3 and NumPy).
+
+```bash
+"$tracker" --replay "$take" --snapshot 90 .local/cs20/example.png
+bash drivers/cs20/tracker/verify.sh "$take"
+```
+
+The `--csv` option emits one headerless row per frame in capture order.
+Columns are T1–T4 and udder states (0 unknown, 1 predicted, 2 measured),
+identification score, candidate count and XYZ triples in upright optical
+mm for T1–T4, udder and 64 candidate slots. Unused positions are NaN.
+
+The entry point follows the camera-only replay UI using the shared MATLAB
+detection functions, without arm, cord or cup constraints. It uses the recorded tracker rotation and mask (legacy defaults to
+180 degrees and no mask), uses the recorded pinhole intrinsics
+and treats raw values 0 and 1 as missing. Existing fallback calibration
+limitations still apply. The generated tracker holds one stream of state.
+Its interface is fixed size. Internally, bounded variable-size arrays remain.
+The build stages a local copy of td_regionTips with the existing candidate
+and image width limits made explicit for Coder. This keeps the shared model
+unchanged. Regenerate after model changes. Generated files and verification
+outputs stay under the ignored .local/cs20/tracker folder.
+
+For a camera-free orientation test, run
+`bash drivers/cs20/run.sh --replay ../recordings/cs20/YYYYMMDD-HHMMSS-0`
+with an existing take directory. Replay starts with the recorded rotation.
+Press **F** to flip the current frame and reset tracking, even while paused.
+The angle in the viewer is the rotation applied to the native frame.
+**R** restarts playback with the selected rotation. The files stay unchanged.
+
+## Live CS20 tracking
+
+With the SDK installed, the tracker build also links the live viewer and
+rebuilds the recorder and calibration hook. To reuse an existing generated
+library after a C++ change, run the following from the repository root.
+
+```bash
+bash drivers/cs20/tracker/link.sh
+bash drivers/cs20/run.sh --live
+```
+
+### Measurement day
+
+Close other camera applications, check that `cat /sys/module/uvcvideo/parameters/nodrop`
+prints `0`, then run `bash drivers/cs20/run.sh --live` from the repository root.
+The live window starts with tracking on and rotates the native image 180°
+for the normal physical camera position. Check that the teat tips point down
+in the preview. Press **F** between takes to switch between 0° and 180°.
+This also updates the intrinsics and resets tracking. The status bar shows
+the current rotation. Set `CS20_UPSIDE_DOWN=0` for the previous zero-rotation
+startup. The writer preserves native pixels and records the selected rotation
+in `camera.txt` for replay.
+
+1. Focus the live window and tap **Space**. The red bar shows the remaining
+   time and number of frames captured. Tracking runs continuously, even
+   between takes. No lock is required to record.
+2. After four seconds the green bar shows the session count, last folder,
+   frame count and any queue drops. Check for drops or a low frame count.
+   Additional triggers during recording are ignored.
+3. Tap **Space** for the next measurement. **R** resets tracking.
+   **Q** or **Esc** exits after finishing any active take.
+
+Each press creates `../recordings/cs20/YYYYMMDD-HHMMSS-0/` using local time.
+The suffix increments on collisions. The writer stores all queued native
+depth frames received in the four-second interval starting at the trigger,
+including frames skipped by the preview. It saves `depth.u16le`, `frames.csv`,
+`camera.txt` and `summary.txt`. A missing summary indicates an unfinished
+take. At 22.5 fps expect about 90 frames per take and 1.4 GB for 100 takes.
+Check the first recording with the standalone replay before continuing.
+
+For a finite test without a window, run
+`bash drivers/cs20/run.sh --live --frames 225`. Set `CS20_SHOW=1` to show
+the same test. Finite tests disable recording. The SDK and startup profile are
+shared with the recorder. Live tracking requires `uvcvideo nodrop=0`.
+The calibration bypass still uses SDK default intrinsics on the bench camera.
+
+The viewer processes the newest queued frame and resets after a gap over
+0.5 s. The summary separates discarded startup frames from subsequent
+queue skips. Gaps over 65 ms are measured between processed frame receipt
+timestamps and can include USB or application delays. Detection timing
+excludes capture and rendering. Constellation frames can include predicted
+positions. The all_measured counter requires four current matches.
+
+The live depth mask defaults to `CS20_DEPTH_MASK=1`. This replaces values
+outside 180–1500 mm with zero before detection and display. Both endpoints
+are included. Set `CS20_DEPTH_MASK=0` to disable it. The mask leaves recorded pixels and SDK settings unchanged.
+`CS20_UPSIDE_DOWN=0` means no software rotation, regardless of port position.
+
+```bash
+CS20_DEPTH_MASK=1 CS20_UPSIDE_DOWN=0 bash drivers/cs20/run.sh --live
+```
