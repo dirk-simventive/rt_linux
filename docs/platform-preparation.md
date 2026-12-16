@@ -275,6 +275,8 @@ generator (`milking-robot` commit `4d081ca`) has not yet been run on hardware.
 
 ## 4. CS20 depth camera
 
+For the barn laptop, see the [EliteBook installation and measured results](cs20-elitebook.md).
+
 DFRobot SEN0579, reported by the SDK as `Synexens CS20 DUAL-FREQ`. USB ID
 `2222:6666` (`lsusb` shows “MacAlly USB 2.0 Camera”). The `/dev/videoN`
 number is assigned dynamically.
@@ -393,6 +395,6 @@ Next steps, not yet started:
 - EtherLab source and ICube workspace must be rebuilt. Record the commits in
   this document when that is done.
 - Generated Simulink controller: not yet run on EtherCAT hardware.
-- CS20: `nodrop=0` has not been validated with camera or target motion. Factory
-  calibration is pending. See
-  [the next bench session](../drivers/cs20/benchmark.md#resume-at-the-next-cs20-bench-session).
+- CS20 motion check on the EliteBook with `nodrop=0` flagged no row tears
+  in 1,318 frames. Visual replay, longer battery testing and factory calibration
+  remain pending. See the [EliteBook handoff](cs20-elitebook.md).

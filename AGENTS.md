@@ -41,6 +41,11 @@ in the model repository and remind the developer of it until it is resolved.
 
 ## CS20 camera
 
+Before CS20 work on either laptop, read the
+[EliteBook measurements and handoff](docs/cs20-elitebook.md). The working
+barn snapshot is separate from Git. Preserve native 320×240 Live display
+and verify saved frame rates when porting its local optimizations.
+
 Develop Linux acquisition for the DFRobot SEN0579 (Synexens CS20 family) in
 `drivers/cs20/`. Use the same acquisition code for deployment and offline
 capture. Store real-camera recordings under `../recordings/cs20/` outside
