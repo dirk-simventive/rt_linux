@@ -30,6 +30,16 @@ if [[ "${CS20_SKIP_CALIBRATION_DOWNLOAD:-1}" != 0 ]]; then
 fi
 if [[ ${1:-} == --live ]]; then
     shift
-    exec "$build/cs20-live" "$(realpath -m -- "$root")" "$@"
+    live_root=$(realpath -m -- "$root")
+    if [[ ${CS20_LIVE_SINGLE:-1} == 1 ]]; then
+        export LD_PRELOAD="$local_dir/live-threads.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    fi
+    # Native 320x240 preview for this transferred Live executable only.
+    if [[ ${CS20_NATIVE_VIEW:-1} == 1 ]]; then
+        view_adapter=native
+        if [[ ${CS20_CACHE_VIEW:-0} == 1 ]]; then view_adapter=fast; fi
+        export LD_PRELOAD="$local_dir/native/$view_adapter.so${LD_PRELOAD:+:$LD_PRELOAD}"
+    fi
+    exec "$build/cs20-live" "$live_root" "$@"
 fi
 exec "$build/cs20-recorder" "$output"

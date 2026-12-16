@@ -40,6 +40,7 @@ Before starting work, read
 in the model repository and remind the developer of it until it is resolved.
 
 ## CS20 camera
+On this source handoff branch, start with [the barn source map](drivers/cs20/elitebook/README.md).
 
 Before CS20 work on either laptop, read the
 [EliteBook measurements and handoff](docs/cs20-elitebook.md). The working

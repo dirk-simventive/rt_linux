@@ -273,6 +273,11 @@ bash drivers/cs20/run.sh --live
 
 Close other camera applications, check that `cat /sys/module/uvcvideo/parameters/nodrop`
 prints `0`, then run `bash drivers/cs20/run.sh --live` from the repository root.
+Drag the live window edges to resize it or use the title bar to maximize it.
+**F11** toggles full screen and **Esc** leaves full screen. **Depth p1**
+shows the first percentile of valid displayed depths in millimetres, including
+during recording. It reads `--` when no valid pixels remain.
+
 The live window starts with tracking on and rotates the native image 180°
 for the normal physical camera position. Check that the teat tips point down
 in the preview. Press **F** between takes to switch between 0° and 180°.
@@ -288,7 +293,7 @@ in `camera.txt` for replay.
    frame count and any queue drops. Check for drops or a low frame count.
    Additional triggers during recording are ignored.
 3. Tap **Space** for the next measurement. **R** resets tracking.
-   **Q** or **Esc** exits after finishing any active take.
+   **Q** or windowed **Esc** exits after finishing any active take.
 
 Each press creates `../recordings/cs20/YYYYMMDD-HHMMSS-0/` using local time.
 The suffix increments on collisions. The writer stores all queued native

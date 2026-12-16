@@ -1,3 +1,4 @@
+#include "../preview.hpp"
 #include "take.hpp"
 #include "detection.hpp"
 #include <thread>
@@ -39,7 +40,13 @@ int main(int argc, char** argv) try {
     updateOrientation();
 
     constexpr auto title = "CS20 live";
-    if (show) cv::namedWindow(title, cv::WINDOW_AUTOSIZE);
+    bool fullscreen = false;
+    std::vector<uint16_t> validDepths;
+    if (show) {
+        cv::namedWindow(title, cv::WINDOW_NORMAL | cv::WINDOW_KEEPRATIO | cv::WINDOW_GUI_NORMAL);
+        cv::resizeWindow(title, W*scale, H*scale + 85 + (limit ? 0 : 45));
+        validDepths.reserve(W*H);
+    }
     bool reset = true;
     int n = 0, tracked = 0, gaps = 0, candidates = 0, measured = 0, startup = 0;
     size_t skipped = 0;
@@ -84,7 +91,7 @@ int main(int argc, char** argv) try {
             measured += std::count(r.status,r.status+4,2) == 4;
             if (r.status[0] && r.status[1] && r.status[2] && r.status[3]) ++tracked;
             if (n == 1) std::cout << calibrationDownloadHook() << std::flush;
-            auto text = cv::format("LIVE    %d    %.1f fps    %.2f ms    skipped %zu",n,fps,ms,skipped);
+            auto text = cv::format("LIVE %d  %.1f fps  %.2f ms  skipped %zu",n,fps,ms,skipped);
             auto view = r.display(depth,k,text,true);
             if (maskRange) cv::putText(view,"0.18 - 1.50 m",{700,786},0,.62,{255,255,255},1,cv::LINE_AA);
             if (show && !limit) {
@@ -95,10 +102,21 @@ int main(int argc, char** argv) try {
             if (show && !limit && !take.active())
                 cv::putText(view,upsideDown ? "F flip: 180 deg" : "F flip: 0 deg",
                             {770,836},0,.58,{255,255,255},1,cv::LINE_AA);
-            if (show) cv::imshow(title,view);
+            if (show) {
+                cv::putText(view,depthP1Label(depth,depth > 1,validDepths),
+                            {730,751},0,.60,{255,255,255},1,cv::LINE_AA);
+                cv::imshow(title,view);
+            }
         }
         if (show) {
-            int key = cv::waitKey(1);
+            int key = cv::waitKeyEx(1);
+            constexpr int qtF11 = 0x0100003a, x11F11 = 0xffc8;
+            if (key == qtF11 || key == x11F11 || (key == 27 && fullscreen)) {
+                fullscreen = !fullscreen;
+                cv::setWindowProperty(title, cv::WND_PROP_FULLSCREEN,
+                                      fullscreen ? cv::WINDOW_FULLSCREEN : cv::WINDOW_NORMAL);
+                continue;
+            }
             if (key == ' ' && !limit && !quit && n) {
                 const auto now = Clock::now();
                 // Ignore OS key repeat, including repeats across a take boundary.
