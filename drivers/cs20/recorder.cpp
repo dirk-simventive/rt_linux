@@ -1,3 +1,4 @@
+#include "preview.hpp"
 #include "recording.hpp"
 
 int countFarPixels(const Frame& frame)
@@ -81,6 +82,7 @@ void showFilterPanel(const FilterState& state, bool recording, const std::string
 }
 
 int main(int argc, char** argv) try {
+    cv::setNumThreads(1); // EliteBook: leave CPU time for SDK reconstruction.
     if (argc != 2) throw std::runtime_error("Usage: cs20-recorder RECORDINGS_DIRECTORY");
     const auto root = fs::absolute(argv[1]);
     warnIfIncompleteFramesPassed(uvcNodropSetting());
@@ -255,17 +257,6 @@ int main(int argc, char** argv) try {
         cv::Mat valid = raw > 1;
         if (maskDepthRange) cv::inRange(raw, cv::Scalar(minDepthMm), cv::Scalar(maxDepthMm), valid);
         color.setTo(cv::Scalar(), ~valid);
-        validDepths.clear();
-        const auto* validPixels = valid.ptr<uint8_t>();
-        for (size_t i = 0; i < latest.pixels.size(); ++i) {
-            if (validPixels[i]) validDepths.push_back(latest.pixels[i]);
-        }
-        uint16_t nearDepth = 0;
-        if (!validDepths.empty()) {
-            auto percentile = validDepths.begin() + (validDepths.size() - 1) / 100;
-            std::nth_element(validDepths.begin(), percentile, validDepths.end());
-            nearDepth = *percentile;
-        }
         cv::resize(color, display(cv::Rect(0, 0, 640, 480)), {640, 480}, 0, 0, cv::INTER_NEAREST);
         cv::rectangle(display, {8, 8, 68, 64}, {24,24,24}, cv::FILLED);
         const cv::Point axesOrigin{21, 22};
@@ -284,7 +275,7 @@ int main(int argc, char** argv) try {
         const auto exposure = integrationTime >= 0 ? cv::format("%d us", integrationTime) : "-- us";
         const auto status = cv::format("%.1f fps live  |  Integration: %s", fps, exposure.c_str());
         cv::putText(display, status, {370, 500}, 0, 0.46, {225,225,225}, 1, cv::LINE_AA);
-        const auto distance = nearDepth > 1 ? cv::format("Depth p1: %u mm", unsigned(nearDepth)) : "Depth p1: -- mm";
+        const auto distance = depthP1Label(raw, valid, validDepths);
         cv::putText(display, distance, {370, 523}, 0, 0.58, {255,255,255}, 1, cv::LINE_AA);
         const cv::Scalar checkboxColor = recording.active() ? cv::Scalar(155,155,155)
                                                              : cv::Scalar(235,235,235);
@@ -326,7 +317,7 @@ int main(int argc, char** argv) try {
         }
         cv::imshow(window, display);
         if (filterPanelOpen) showFilterPanel(filterState, recording.active(), filterMessage);
-        const int key = cv::waitKeyEx(15);
+        const int key = cv::waitKeyEx(playback.is_open() ? 15 : 100);
         constexpr int qtF11 = 0x0100003a, x11F11 = 0xffc8;
         if (key == qtF11 || key == x11F11 || (key == 27 && fullscreen)) {
             fullscreen = !fullscreen;

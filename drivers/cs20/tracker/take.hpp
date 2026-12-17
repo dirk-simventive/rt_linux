@@ -29,7 +29,7 @@ public:
         if (!active()) return;
         writer.append(frames, lost, deadline);
         if (beforeDrain >= deadline) {
-            writer.stop();
+            writer.stop(duration);
             last = writer.path().filename().string() + cv::format("   %u frames",writer.frameCount());
             if (!writer.frameCount()) last += "   EMPTY";
             else ++completed;
@@ -37,12 +37,14 @@ public:
         }
     }
 
+    const std::string& lastTake() const { return last; }
+
     std::string status() const
     {
         if (active()) {
             double left = std::chrono::duration<double>(deadline-Clock::now()).count();
             return cv::format("REC   %.1f s left    %u frames",std::max(0.,left),writer.frameCount());
         }
-        return cv::format("SPACE  Record 4 s    Saved %u    ",completed) + last;
+        return cv::format("SPACE  Record 4 s    Saved %u",completed);
     }
 };

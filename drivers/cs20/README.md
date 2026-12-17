@@ -132,6 +132,12 @@ take, and the SDK timestamp field was zero.
 timestamp as supplied. `camera.txt` contains the camera intrinsics returned
 by the SDK when available. `summary.txt` contains the saved frame count and
 the number of frames dropped by the application's bounded callback queue.
+Check `gaps_over_100ms` for pauses between consecutive saved frames even
+when queue drops are zero. Rejected frames can also cause gaps. Live reports
+`saved_fps` as frames divided by four seconds (`fps_basis=requested_duration`).
+The plain recorder divides frame intervals by elapsed host time between the
+first and last saved frames (`fps_basis=host_span`). It omits the rate when
+there is no positive interval.
 The C++ acquisition class keeps disk and preview work outside the SDK callback.
 
 The recorder reports SDK filter state at startup and saves it in
@@ -269,10 +275,36 @@ bash drivers/cs20/tracker/link.sh
 bash drivers/cs20/run.sh --live
 ```
 
+Live renders native 320×240 depth with controls in a separate footer.
+Replay retains its 3× enlargement. Both Live and the plain recorder limit
+OpenCV to one thread. The recorder waits 100 ms between preview updates
+and 15 ms in playback. It drains the capture queue independently of how
+many frames are displayed. Headless Live skips rendering.
+
+Use the repository launcher after rebuilding. Leave the HP snapshot's
+display and threading preloads out of this build. See the
+[EliteBook measurements](../../docs/cs20-elitebook.md).
+
+To check both layouts without a camera after generating the tracker headers,
+run from the repository root with MATLAB on PATH.
+
+```bash
+root=$(dirname "$(dirname "$(readlink -f "$(command -v matlab)")")")
+g++ -std=c++17 -I"$root/extern/include" -I.local/cs20/tracker \
+    drivers/cs20/tracker/test_display.cpp $(pkg-config --cflags --libs opencv4) \
+    -o .local/cs20/tracker/test_display
+.local/cs20/tracker/test_display
+```
+
 ### Measurement day
 
 Close other camera applications, check that `cat /sys/module/uvcvideo/parameters/nodrop`
 prints `0`, then run `bash drivers/cs20/run.sh --live` from the repository root.
+Drag the live window edges to resize it or use the title bar to maximize it.
+**F11** toggles full screen and **Esc** leaves full screen. **Depth p1**
+shows the first percentile of valid displayed depths in millimetres, including
+during recording. It reads `--` when no valid pixels remain.
+
 The live window starts with tracking on and rotates the native image 180°
 for the normal physical camera position. Check that the teat tips point down
 in the preview. Press **F** between takes to switch between 0° and 180°.
@@ -288,7 +320,7 @@ in `camera.txt` for replay.
    frame count and any queue drops. Check for drops or a low frame count.
    Additional triggers during recording are ignored.
 3. Tap **Space** for the next measurement. **R** resets tracking.
-   **Q** or **Esc** exits after finishing any active take.
+   **Q** or windowed **Esc** exits after finishing any active take.
 
 Each press creates `../recordings/cs20/YYYYMMDD-HHMMSS-0/` using local time.
 The suffix increments on collisions. The writer stores all queued native

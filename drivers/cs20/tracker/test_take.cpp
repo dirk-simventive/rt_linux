@@ -1,6 +1,7 @@
 // Exercise the shared recording writer without a camera. Pass a new scratch directory.
 #include "take.hpp"
 #include <cassert>
+#include <map>
 using namespace std::chrono_literals;
 
 struct TestCamera {
@@ -52,8 +53,33 @@ int main(int argc, char** argv) {
             assert(raw && frame.pixels.front()==6000+j && frame.pixels.back()==0);
         }
         assert(raw.peek()==EOF);
-        assert(fs::file_size(dir/"summary.txt")>0);
+        std::ifstream summary(dir/"summary.txt");
+        std::map<std::string,std::string> fields;
+        while (std::getline(summary,line)) {
+            const auto eq = line.find('=');
+            fields[line.substr(0,eq)] = line.substr(eq+1);
+        }
+        assert(fields.at("saved_fps") == "0.5");
+        assert(fields.at("fps_basis") == "requested_duration");
+        assert(fields.at("gaps_over_100ms") == "1");
         assert(fs::file_size(dir/"camera.txt")>0);
     }
     assert(count==100);
+
+    Recording plain;
+    auto t = Clock::now();
+    plain.begin(argv[1],camera,false,false,false,false,t);
+    std::deque<Frame> batch(2);
+    batch[0].received = t;
+    batch[1].received = t+100ms;
+    plain.append(batch,0);
+    batch.resize(1);
+    batch[0].received = t+250ms;
+    plain.append(batch,0);
+    plain.stop();
+    std::ifstream summary(plain.path()/"summary.txt");
+    std::string text((std::istreambuf_iterator<char>(summary)),{});
+    assert(text.find("saved_fps=8\n") != text.npos);
+    assert(text.find("fps_basis=host_span\n") != text.npos);
+    assert(text.find("gaps_over_100ms=1\n") != text.npos);
 }

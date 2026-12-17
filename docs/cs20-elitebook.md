@@ -46,8 +46,7 @@ preview at 12–18 fps. The recorder drains the full frame queue between draws.
 The original headless callback benchmark measured 22.23 fps over 300 frames.
 
 Live now displays **320×240 at 1:1**, with a separate footer below the image.
-Remove the old 960×720 enlargement when rebuilding. Keep the detection input
-and saved frames at native resolution. Live writes all queued frames in the
+The maintained viewer uses the native resolution for detection and storage. Live writes all queued frames in the
 take interval before masking, rotating or detecting on the latest frame.
 Use saved host timestamps and queue counts to assess capture. The SDK
 timestamps were zero on this unit.
@@ -76,16 +75,29 @@ Visual review is still due. Battery monitoring covered only 75 seconds,
 with peak CPU package temperature 56 °C and no observed CPU0 core throttling.
 Battery endurance remains unknown.
 
-## Resume on the development laptop
+## Maintained source and remaining checks
 
-1. Compare the transferred snapshot with current source before editing.
-   Port single-threaded OpenCV, recorder preview pacing and native Live
-   drawing into the source. Adapt overlay coordinates and controls, keeping
-   replay independent. Rebuild with the generated `cs20Step.a` and headers.
-   Avoid carrying forward the binary-specific display adapters.
-2. Replay the same full take for performance and detection comparisons.
-   Confirm native depth, timestamps, orientation and calibration metadata
-   survive transfer. Preserve the original until verified.
+The recorder matches the source on `origin/barn-cs20-source`. The maintained
+Live viewer implements threading, native projection and footer layout in C++
+without the snapshot adapters. Use [the tracker link instructions](../drivers/cs20/README.md#live-cs20-tracking)
+with generated inputs on the development laptop.
+
+On the development laptop, replay of all 344 frames of the 20261210-204739-0
+take gave identical detection CSV output before and after the port. A single
+offline pass with one OpenCV thread measured 2.31 ms per frame for the old
+3× Result::display and 0.30 ms for the native version. This excludes the
+depth percentile, take bar, window system and acquisition.
+
+On 2026-12-17 the development laptop ran Live with the preview enabled
+for 225 processed frames at 22.34 fps. It discarded 21 startup frames,
+skipped zero thereafter and reported two gaps over 65 ms. Mean detection
+time was 5.11 ms. The calibration bypass was loaded and `nodrop=0`.
+This finite run did not save a take or validate motion.
+
+Keep the HP snapshot intact. Test the rebuilt programs separately on the HP
+and compare saved frame rates, gaps and drops on mains and battery against
+the table above. Verify orientation, timestamps, calibration metadata and
+native depth on a full transferred take before retiring the snapshot.
 
 ## Resume on the barn laptop
 

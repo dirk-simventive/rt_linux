@@ -4,7 +4,8 @@
 class Recording {
     std::ofstream depth, timestamps;
     fs::path directory;
-    Clock::time_point start;
+    Clock::time_point start, firstSaved, lastSaved;
+    unsigned longGaps = 0;
     unsigned count = 0, dropped = 0, rejected = 0, farRejected = 0, localRejected = 0, tearRejected = 0;
     bool maskDepthRange = false;
 
@@ -60,7 +61,7 @@ public:
         timestamps.open(directory / "frames.csv");
         if (!metadata || !depth || !timestamps) throw std::runtime_error("Cannot create recording files");
         timestamps << "frame,host_seconds,sdk_timestamp\n" << std::setprecision(12);
-        count = dropped = rejected = farRejected = localRejected = tearRejected = 0;
+        longGaps = count = dropped = rejected = farRejected = localRejected = tearRejected = 0;
         start = trigger == Clock::time_point{} ? Clock::now() : trigger;
         std::cout << "Recording " << directory << std::endl;
     }
@@ -85,6 +86,9 @@ public:
             } else {
                 depth.write(reinterpret_cast<const char*>(frame.pixels.data()), sizeof(frame.pixels));
             }
+            if (!count) firstSaved = frame.received;
+            else if (frame.received - lastSaved > std::chrono::milliseconds(100)) ++longGaps;
+            lastSaved = frame.received;
             timestamps << count++ << ',' << std::chrono::duration<double>(frame.received - start).count()
                        << ',' << frame.sdkTimestamp << '\n';
         }
@@ -94,7 +98,7 @@ public:
     unsigned frameCount() const { return count; }
     unsigned queueDrops() const { return dropped; }
 
-    void stop()
+    void stop(std::chrono::seconds requested = {})
     {
         if (!active()) return;
         depth.close();
@@ -105,6 +109,14 @@ public:
                 << "\nfar_frames_skipped=" << farRejected
                 << "\nlocal_jump_frames_skipped=" << localRejected
                 << "\ntorn_frames_skipped=" << tearRejected << '\n';
+        summary << "gaps_over_100ms=" << longGaps << '\n';
+        if (requested.count() > 0) {
+            summary << "saved_fps=" << double(count) / requested.count()
+                    << "\nfps_basis=requested_duration\n";
+        } else if (count > 1 && lastSaved > firstSaved) {
+            const double span = std::chrono::duration<double>(lastSaved - firstSaved).count();
+            summary << "saved_fps=" << (count - 1) / span << "\nfps_basis=host_span\n";
+        }
         summary.close();
         if (!depth || !timestamps || !summary) throw std::runtime_error("Recording finalization failed");
         std::cout << "Saved " << count << " frames, skipped " << rejected
