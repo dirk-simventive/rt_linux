@@ -33,6 +33,14 @@ standalone detection replay UI lives in `test/subsystems/test_detection` in the
 model repository. The active numerical detection source lives in
 `models/detection` there.
 
+## Preliminary product direction
+
+Read the [platform architecture](docs/platform-architecture.md) and
+[end-user assumptions](docs/end-user-assumptions.md) for product decisions,
+open questions and validation plans. Keep proposed tools distinct from
+verified bench results. Target a headless robot with a smartphone UI,
+barn Ethernet or Wi-Fi and autonomous operation during internet outages.
+
 ## What's next
 
 Use the EliteBook to prototype a native C++20 runtime in this checkout.
@@ -47,8 +55,9 @@ development laptop returns.
    logging, parameter validation and database access outside the realtime loop.
 3. Exchange timestamped 20 Hz vision snapshots and validated parameters through
    shared memory. Apply approved changes at cycle boundaries. Use a bounded
-   telemetry ring for a separate data service (InfluxDB history, PostgreSQL cow
-   records). Match cow responses to requests and handle stale data explicitly.
+   telemetry ring for a separate robot agent. The preliminary storage choices
+   are SQLite on the robot and PostgreSQL in the cloud. Match cow responses
+   to requests and handle stale data explicitly.
 4. Compare generic Linux and PREEMPT_RT under vision and logging load. Measure
    wake-up latency, model time, frame timing, missed deadlines and working
    counter errors. Compare direct execution with fixed-phase transmission.
