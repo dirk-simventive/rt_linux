@@ -78,6 +78,63 @@ master is a kernel module (`ec_master`) and an Ethernet driver module.
 The `generic` driver works on top of the NIC's normal Linux driver and
 supports any NIC, including the laptop's Realtek.
 
+### EliteBook 840 G2 — native EtherLab, 2026-12-19
+
+**Verified without a cable** on Ubuntu kernel `7.0.0-44-generic`. Use this
+setup on the EliteBook. Sections 2.1–2.5 below describe the earlier Realtek
+laptop. The EliteBook uses Intel `e1000e` and Ubuntu's existing `ec_master`
+and `ec_generic` modules, both 1.6.8. No ROS 2, ICube or DKMS is needed.
+
+Build matching userspace tools only. The local checkout under
+`.local/etherlab/ethercat-1.6.8` is upstream tag `1.6.8`, commit
+`2543cc55bd13833ddefb6cd9ec24a064cde68959`. With autoconf, automake,
+libtool and the compiler toolchain installed, run from that checkout:
+
+```bash
+bash bootstrap
+./configure --prefix=/usr/local/etherlab --disable-kernel --enable-tool --enable-userlib --disable-initd
+make -j3
+make DESTDIR="$PWD/../stage" install
+```
+
+The staged `usr/local/etherlab` tree was installed under `/usr/local/etherlab`
+with root ownership. The staged `usr/lib/systemd/system/ethercat.service`
+was installed in `/etc/systemd/system/`. The CLI is symlinked into
+`/usr/local/bin/`. The service runs `ethercatctl` with these settings in
+`/usr/local/etherlab/etc/ethercat.conf`:
+
+```sh
+MASTER0_DEVICE="enp0s25"
+DEVICE_MODULES="generic"
+UPDOWN_INTERFACES="enp0s25"
+```
+
+`/etc/NetworkManager/conf.d/99-ethercat.conf` sets `managed=0` in
+`[device-ethercat]` with `match-device=interface-name:enp0s25`.
+`/etc/udev/rules.d/99-EtherCAT.rules` grants the local operator ownership
+of `EtherCAT0` with mode `0600`. Reload NetworkManager configuration,
+udev rules and systemd units after installing these files.
+
+After reboot, start manually with `sudo systemctl start ethercat.service`.
+After kernel upgrades, recheck both module versions against `ethercat version`.
+The unprivileged `ethercat master` query showed Idle, main device attached,
+link down and zero slaves before cabling. With drives inhibited, connect
+the powered chain, verify link up and check `ethercat slaves -v`.
+
+**Verified after connection** with all nine slaves in PREOP. Positions 0–4
+are EK1100, EL2008, EL1809, EL4102 and EL3058. Positions 5–8 are Nanotec
+PD4-Ex-E-65-1 drives running FIR-v1825-B577172. All four report 64-bit DC,
+a 1 ms interpolation period and one interpolation record maximum. The
+default drive RxPDO includes 6040, 607A, 3202 and 6060 (hex). The TxPDO
+includes 6041, 6064 and 6061. Velocity offset 60B1 is absent from this map.
+
+All four SII DC sections contain a record with a 1,000,000 ns cycle,
+250,000 ns shift and apparent AssignActivate 0x0330. Cross-check against
+the matching vendor ESI before configuration, as the SII mode names appeared
+inconsistent. No DC activation, CSP latching or motion was tested.
+On position 5, reading 6007 returned object absent. Verify communication
+fault behaviour against the installed firmware before motion tests.
+
 ### 2.1 Reserve the port
 
 NetworkManager must not manage the EtherCAT port. **Configured** on the
