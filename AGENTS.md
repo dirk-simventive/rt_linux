@@ -1,20 +1,20 @@
-# RT Linux evaluation and camera integration
+# Native C++ control platform and camera integration
 
-The project develops robotic milking controls through model-based design and
-evaluates their deployment on real-time Linux. Read the relevant repository's
+Build a lightweight C++20 runtime for robotic milking controls on Linux.
+The control loop calls EtherLab directly and will later host generated model code.
+Read the relevant repository's
 local guidance before editing across repository boundaries.
 
 | Checkout | Responsibility |
 | --- | --- |
-| `rt_linux` | Linux real-time and EtherCAT evaluation, bench bring-up notes, and CS20 Linux camera development. |
+| `rt_linux` | Native control runtime, Linux real-time and EtherCAT evaluation, bench bring-up notes, and CS20 Linux camera development. |
 | `../simulink-robot-models` | MATLAB/Simulink/Stateflow source, plant and robot simulation, detection, replay, and controller code generation. Read its `AGENTS.md` before working there. |
-| `../milking-robot` | ROS 2 Jazzy and `ros2_control` runtime integration, including the generated pulse-generator controller and Beckhoff GPIO configuration. |
+| `../milking-robot` | Reference implementation of ROS 2 Jazzy and `ros2_control` runtime integration, including the generated pulse-generator controller and Beckhoff GPIO configuration. |
 
-To set up a machine (EtherLab master, ICube `ethercat_driver_ros2`, CS20
-camera), follow `docs/platform-preparation.md`. Keep it current when
-platform setup changes.
+For native bring-up, follow the EtherLab section of `docs/platform-preparation.md`.
+Skip ROS 2 and ICube. Keep the guide current when platform setup changes.
 
-The controller deployment path is Simulink-generated C++ → `ros2_control`
+The previous controller deployment path is Simulink-generated C++ → `ros2_control`
 → `ethercat_driver_ros2` → EtherLab master → Beckhoff I/O. See
 `notes/03-controller.md` for the verified EL2008-to-EL1809 GPIO loopback and
 the status of the generated controller.
@@ -32,6 +32,28 @@ measurements. The integrated simulation uses `harness_test.slx`, and the
 standalone detection replay UI lives in `test/subsystems/test_detection` in the
 model repository. The active numerical detection source lives in
 `models/detection` there.
+
+## What's next
+
+Use the EliteBook to prototype a native C++20 runtime in this checkout.
+Keep ROS 2 and ICube as references. Defer Simulink integration until the
+development laptop returns.
+
+1. Start on the generic kernel. Verify matching EtherLab tools and modules,
+   reserve `enp0s25`, scan the Beckhoff and Nanotec slaves and record PDOs.
+   Prove the EL2008–EL1809 loopback with drives inhibited.
+2. Run a dummy model at 1 kHz directly through EtherLab. Preserve the existing
+   Simulink interface for CSP, DS402, current limits and homing. Keep allocation,
+   logging, parameter validation and database access outside the realtime loop.
+3. Exchange timestamped 20 Hz vision snapshots and validated parameters through
+   shared memory. Apply approved changes at cycle boundaries. Use a bounded
+   telemetry ring for a separate data service (InfluxDB history, PostgreSQL cow
+   records). Match cow responses to requests and handle stale data explicitly.
+4. Compare generic Linux and PREEMPT_RT under vision and logging load. Measure
+   wake-up latency, model time, frame timing, missed deadlines and working
+   counter errors. Compare direct execution with fixed-phase transmission.
+   Verify drive clock support. Try 4 ms lookahead only for planned trajectories
+   if needed. It cannot cover missed bus cycles. Keep stops and faults immediate.
 
 ## Open proposal
 
