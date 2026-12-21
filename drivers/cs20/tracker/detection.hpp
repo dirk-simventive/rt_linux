@@ -82,17 +82,26 @@ struct Result {
 };
 
 
+// Suppress far-field speckle without filling holes or smoothing near targets.
+inline cv::Mat singleFrequencyDepth(const cv::Mat& depth) {
+    cv::Mat median;
+    cv::medianBlur(depth,median,5);
+    depth.copyTo(median,(depth<=900) | (median<=900));
+    return median;
+}
+
 // Both sources supply native row-major depth in mm.
 // Convert in place for display and pack upright MATLAB column-major input.
-inline Result detect(cv::Mat& depth,const double* k,bool reset,double& ms,bool upsideDown=true) {
+inline Result detect(cv::Mat& depth,const double* k,bool reset,double& ms,bool upsideDown=true,bool singleFrequency=false) {
     std::array<float,W*H> input;
     if (upsideDown) cv::flip(depth,depth,-1);
+    auto before=Clock::now();
+    const cv::Mat filtered = singleFrequency ? singleFrequencyDepth(depth) : depth;
     for(int y=0;y<H;y++) for(int x=0;x<W;x++){
-        auto z=depth.at<uint16_t>(y,x);
+        auto z=filtered.at<uint16_t>(y,x);
         input[x*H+y]=z<=1?NAN:float(z);
     }
     Result r;
-    auto before=Clock::now();
     cs20Step(input.data(),k,reset,r.xyz,r.status,&r.score,&r.count);
     ms=std::chrono::duration<double,std::milli>(Clock::now()-before).count();
     return r;

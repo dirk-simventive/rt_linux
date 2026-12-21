@@ -2,6 +2,7 @@
 #include "take.hpp"
 #include "detection.hpp"
 #include <thread>
+#include <sys/socket.h>
 
 int main(int argc, char** argv) try {
     cv::setNumThreads(1); // Leave CPU time for SDK reconstruction.
@@ -24,9 +25,13 @@ int main(int argc, char** argv) try {
     if (nodrop != "0") throw std::runtime_error("Live tracking requires uvcvideo nodrop=0");
 
     Camera camera;
-    camera.open();
+    const char* channel = std::getenv("CS20_PAIR_FD");
+    int peer = channel ? std::stoi(channel) : -1;
+    const char* frequency = std::getenv("CS20_FREQUENCY");
+    camera.open(frequency ? frequency : "auto");
     if (auto setting = std::getenv("CS20_INTEGRATION_TIME"))
         camera.configureIntegrationTime(setting);
+    int exposure = camera.integrationTime();
     camera.reportIntegrationTime(std::cout);
     camera.reportFilters(std::cout);
     SYIntrinsics intr{};
@@ -41,12 +46,14 @@ int main(int argc, char** argv) try {
     };
     updateOrientation();
 
-    constexpr auto title = "CS20 live";
+    const char* title = peer < 0 ? "CS20 live" :
+                        (camera.singleFrequency() ? "CS20 single" : "CS20 dual");
     bool fullscreen = false;
     std::vector<uint16_t> validDepths;
     if (show) {
         cv::namedWindow(title, cv::WINDOW_NORMAL | cv::WINDOW_KEEPRATIO | cv::WINDOW_GUI_NORMAL);
         cv::resizeWindow(title, W, H + footerHeight + (limit ? 0 : takeHeight));
+        if (peer >= 0) cv::moveWindow(title, camera.singleFrequency() ? 60 : 440, 110);
         validDepths.reserve(W*H);
     }
     bool reset = true;
@@ -54,7 +61,7 @@ int main(int argc, char** argv) try {
     size_t skipped = 0;
     double total = 0, peak = 0, fps = 0;
     auto first = Clock::now(), last = first;
-    Clock::time_point lastSpace{}, lastFlip{};
+    Clock::time_point lastSpace{}, lastFlip{}, lastExposure{};
     bool quit = false;
     while (!limit || n < limit) {
         unsigned lost = 0;
@@ -84,7 +91,7 @@ int main(int argc, char** argv) try {
                     if (z < minDepthMm || z > maxDepthMm) z = 0;
             }
             double ms;
-            auto r = detect(depth,k,reset || dt > 0.5,ms,upsideDown);
+            auto r = detect(depth,k,reset || dt > 0.5,ms,upsideDown,camera.singleFrequency());
             reset = false;
             total += ms;
             peak = std::max(peak,ms);
@@ -94,7 +101,7 @@ int main(int argc, char** argv) try {
             if (r.status[0] && r.status[1] && r.status[2] && r.status[3]) ++tracked;
             if (n == 1) std::cout << calibrationDownloadHook() << std::flush;
             if (show) {
-                auto text = cv::format("LIVE %d  %.1f fps  %.2f ms  skipped %zu",n,fps,ms,skipped);
+                auto text = cv::format("E: %d us  %.1f fps  %.2f ms  skipped %zu",exposure,fps,ms,skipped);
                 auto view = r.display(depth,k,text,true);
                 footerText(view,depthP1Label(depth,depth > 1,validDepths),155,H+34);
                 if (maskRange) footerText(view,"0.18 - 1.50 m",190,H+76);
@@ -113,6 +120,22 @@ int main(int argc, char** argv) try {
         }
         if (show) {
             int key = cv::waitKeyEx(1);
+            // Only forward local keys. The peer must never echo a received event.
+            if (peer >= 0) {
+                if (key == ' ' || key == 'e' || key == 'E') {
+                    const char command = static_cast<char>(key);
+                    if (send(peer,&command,1,MSG_NOSIGNAL | MSG_DONTWAIT) != 1)
+                        std::cerr << "Paired command could not be sent\n";
+                } else if (key < 0) {
+                    char command;
+                    auto received = recv(peer,&command,1,MSG_DONTWAIT);
+                    if (received == 1) key = command;
+                    if (received == 0) {
+                        std::cerr << "Other viewer closed. Controls are local.\n";
+                        peer = -1;
+                    }
+                }
+            }
             constexpr int qtF11 = 0x0100003a, x11F11 = 0xffc8;
             if (key == qtF11 || key == x11F11 || (key == 27 && fullscreen)) {
                 fullscreen = !fullscreen;
@@ -135,6 +158,16 @@ int main(int argc, char** argv) try {
                     reset = true;
                 }
                 lastFlip = now;
+            }
+            if ((key == 'e' || key == 'E') && !take.active() && !limit) {
+                const auto now = Clock::now();
+                if (now-lastExposure > std::chrono::milliseconds(300)) {
+                    const int target = exposure == 580 ? 290 : exposure == 290 ? 145 : 580;
+                    camera.configureIntegrationTime(std::to_string(target));
+                    exposure = camera.integrationTime();
+                    reset = true;
+                }
+                lastExposure = now;
             }
             if (key == 'r') reset = true;
             if (key == 'q' || key == 27 || cv::getWindowProperty(title,cv::WND_PROP_VISIBLE)<1) {

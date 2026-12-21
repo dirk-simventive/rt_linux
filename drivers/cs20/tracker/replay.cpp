@@ -2,7 +2,7 @@
 
 struct Recording {
     double k[4];
-    bool rotate, mask;
+    bool rotate, mask, single;
     std::vector<double> times;
     std::ifstream raw;
     explicit Recording(const fs::path& dir): raw(dir/"depth.u16le",std::ios::binary) {
@@ -23,6 +23,10 @@ struct Recording {
             k[i++]=x;
         }
         // Upright image, MATLAB one-based pixel centres.
+        // Older recordings did not store the camera variant.
+        single = meta["cs20_frequency"] == "single" ||
+                 (meta["cs20_frequency"].empty() && std::getenv("CS20_REPLAY_SINGLE") &&
+                  std::string(std::getenv("CS20_REPLAY_SINGLE")) == "1");
         rotate = meta["tracker_rotation_deg"] != "0";
         mask = meta["tracker_mask_mm"] == "180 1500";
         if (rotate) { k[2]=W+1-k[2]; k[3]=H+1-k[3]; }
@@ -59,7 +63,7 @@ int main(int argc,char** argv) try {
             throw std::runtime_error("Short depth read");
         double ms;
         if (rec.mask) depth.setTo(0, (depth < 180) | (depth > 1500));
-        auto r=detect(depth,rec.k,n==0 || reset,ms,rec.rotate);
+        auto r=detect(depth,rec.k,n==0 || reset,ms,rec.rotate,rec.single);
         reset=false;
         total+=ms;
         if(csv){r.dump(); ++n; continue;}

@@ -31,6 +31,7 @@ public:
         std::ofstream metadata(directory / "camera.txt");
         metadata << "width=320\nheight=240\nformat=uint16le row-major\n"
                  << "stream=" << (camera.streamType() == SYSTREAMTYPE_DEPTH ? "DEPTH" : "DEPTHIR") << "\n"
+                 << "cs20_frequency=" << (camera.singleFrequency() ? "single" : "dual") << '\n'
                  << "sdk=4.2.5.0\n"
                  << "host_time=steady clock seconds relative to record start\n"
                  << "sdk_timestamp=raw SDK value\n"

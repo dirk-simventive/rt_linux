@@ -108,3 +108,39 @@ native depth on a full transferred take before retiring the snapshot.
 3. Run a longer battery rehearsal with Wi-Fi off, moving targets and frequent
    takes. Inspect gaps, queue drops and playback, then verify a full take on
    the development laptop before the first barn visit.
+
+## Two-camera rehearsal
+
+The development laptop ran two native Live previews and saved paired takes.
+The EliteBook results above cover one camera. Its two-camera throughput is
+still unverified. Keep the existing barn snapshot in place. The transfer
+package reuses its SDK and stores calibration caches in its own directory.
+
+On the development laptop with generated tracker inputs, run:
+
+```bash
+bash drivers/cs20/tracker/link.sh
+bash drivers/cs20/package_pair.sh
+```
+
+Copy `.local/cs20/barn-pair.tar.gz` to the EliteBook's `~/github/`.
+Close the existing viewers, plug the two cameras into separate laptop USB
+ports and run on the EliteBook desktop:
+
+```bash
+cd ~/github
+tar -xzf barn-pair.tar.gz
+python3 barn-pair/pair.py --check
+python3 barn-pair/pair.py
+```
+
+Use the known single unit and the original dual unit with faulty EEPROM.
+Only the dual process loads the fallback hook. Wait for both previews.
+Tap Space once and verify both recording bars. Repeat at each exposure
+using E between takes. Press Q in each viewer when done. For each take in
+`~/github/recordings/cs20`, check `cs20_frequency` and `sdk_integration_time`
+in `camera.txt`, then compare `saved_fps`, `queue_drops` and
+`gaps_over_100ms` in `summary.txt` against single-camera runs.
+Folder suffixes can swap. The two cameras are software triggered and have
+independent frame clocks. If either stream stalls, check USB topology with
+`lsusb -t` and try different ports before repeating.

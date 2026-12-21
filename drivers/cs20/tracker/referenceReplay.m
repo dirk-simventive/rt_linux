@@ -7,6 +7,8 @@ cam = struct('Fx',get("fx="),'Fy',get("fy="),'Cx',get("cx="), ...
     'Cy',get("cy="),'ImageSize',[240 320]);
 rotate = ~any(settings=="tracker_rotation_deg=0");
 mask = any(settings=="tracker_mask_mm=180 1500");
+singleCamera = any(settings=="cs20_frequency=single") || ...
+    (~any(startsWith(settings,"cs20_frequency=")) && strcmp(getenv('CS20_REPLAY_SINGLE'),'1'));
 if rotate
     cam.Cx = 321-cam.Cx;
     cam.Cy = 241-cam.Cy;
@@ -22,7 +24,14 @@ while true
     if isempty(raw), break, end
     depth = single(raw.');
     if rotate, depth = rot90(depth,2); end
-    if mask, depth(depth<180 | depth>1500) = NaN; end
+    if mask, depth(depth<180 | depth>1500) = 0; end
+    if singleCamera
+        padded = padarray(depth,[2 2],'replicate');
+        filtered = medfilt2(padded,[5 5]);
+        filtered = filtered(3:end-2,3:end-2);
+        far = depth>900 & filtered>900;
+        depth(far) = filtered(far);
+    end
     depth(depth<=1) = NaN;
     stage = td_depthContours(depth);
     z = stage.smooth;

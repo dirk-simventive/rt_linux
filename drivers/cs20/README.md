@@ -211,6 +211,27 @@ EEPROM block are intact. The values and a raw dump are kept locally in
 `.local/cs20/eeprom-calibration/`. See
 [the calibration finding](benchmark.md#eeprom-calibration-and-slow-start).
 
+## Single-frequency detection
+
+Live selects the detection input from the SDK camera type. The single-frequency
+CS20 uses a 5×5 median where both the pixel and its local median exceed 900 mm.
+This preserves missing pixels and near targets. The filter only affects detector
+input. The preview and native recording retain the original depth values,
+subject to their existing range mask settings. The dual-frequency path skips it.
+
+New recordings store `cs20_frequency=single` or `dual` in `camera.txt`.
+Legacy takes keep the original replay behavior unless explicitly identified
+as single-frequency, for example:
+
+```bash
+CS20_REPLAY_SINGLE=1 bash drivers/cs20/run.sh --replay ../recordings/cs20/20261219-204258-0
+```
+
+On that 97-frame background sample the candidate count fell from 71 to zero.
+Check distant real targets before relying on sensitivity beyond 900 mm.
+For a camera with valid factory calibration use `CS20_SKIP_CALIBRATION_DOWNLOAD=0`
+when starting Live.
+
 ## Standalone tracking replay
 
 Run from the root of `rt_linux` on x86-64 Linux. The build needs the sibling
@@ -351,3 +372,20 @@ are included. Set `CS20_DEPTH_MASK=0` to disable it. The mask leaves recorded pi
 ```bash
 CS20_DEPTH_MASK=1 CS20_UPSIDE_DOWN=0 bash drivers/cs20/run.sh --live
 ```
+
+## Paired Live capture
+
+After linking Live, run `python3 drivers/cs20/pair.py --check` to verify
+dependencies, then `python3 drivers/cs20/pair.py` with both cameras connected.
+Use this launcher only for the single-frequency camera with normal calibration
+and the known dual-frequency unit with faulty EEPROM. The launcher selects
+each SDK type explicitly, separates caches and enables the bypass only on
+the dual unit. It starts at 290 µs with the preview depth mask off.
+
+Wait for both previews before tapping Space for two four-second takes.
+E cycles 290 → 145 → 580 → 290 µs between takes in both windows.
+F flips one window. Q closes one window. Once either viewer exits, the
+other handles keys locally. Check both recording bars and saved files.
+Triggers travel over a local socket and do not synchronize sensor clocks.
+See the [EliteBook rehearsal](../../docs/cs20-elitebook.md#two-camera-rehearsal)
+for packaging and testing.

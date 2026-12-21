@@ -5,6 +5,7 @@
 using namespace std::chrono_literals;
 
 struct TestCamera {
+    bool singleFrequency() const { return true; }
     bool intrinsics(SYIntrinsics& k) {
         k.m_fltFocalDistanceX = k.m_fltFocalDistanceY = 280;
         k.m_fltCenterPointX = 160;
@@ -62,7 +63,9 @@ int main(int argc, char** argv) {
         assert(fields.at("saved_fps") == "0.5");
         assert(fields.at("fps_basis") == "requested_duration");
         assert(fields.at("gaps_over_100ms") == "1");
-        assert(fs::file_size(dir/"camera.txt")>0);
+        std::ifstream metadata(dir/"camera.txt");
+        std::string settings((std::istreambuf_iterator<char>(metadata)),{});
+        assert(settings.find("cs20_frequency=single\n") != settings.npos);
     }
     assert(count==100);
 

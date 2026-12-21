@@ -115,6 +115,7 @@ struct Frame {
 
 class Camera : public ISYFrameObserver {
     unsigned id = 0;
+    bool single = false;
     SYStreamType activeStream = SYSTREAMTYPE_DEPTH;
     bool initialized = false, opened = false, registered = false, streaming = false;
     std::mutex mutex;
@@ -130,9 +131,10 @@ public:
         if (initialized) UnInitSDK();
     }
 
+    bool singleFrequency() const { return single; }
     SYStreamType streamType() const { return activeStream; }
 
-    void open()
+    void open(const std::string& frequency = "auto")
     {
         check(InitSDK(), "InitSDK");
         initialized = true;
@@ -141,11 +143,15 @@ public:
         if (count < 1) throw std::runtime_error("No Synexens camera found");
         std::vector<SYDeviceInfo> devices(count);
         check(FindDevice(count, devices.data()), "Read device list");
-        const auto device = std::find_if(devices.begin(), devices.end(), [](const auto& entry) {
+        const auto device = std::find_if(devices.begin(), devices.end(), [&](const auto& entry) {
+            if (frequency == "single") return entry.m_deviceType == SYDEVICETYPE_CS20_SINGLE;
+            if (frequency == "dual") return entry.m_deviceType == SYDEVICETYPE_CS20_DUAL;
+            if (frequency != "auto") throw std::runtime_error("Invalid CS20 frequency");
             return entry.m_deviceType == SYDEVICETYPE_CS20_DUAL ||
                    entry.m_deviceType == SYDEVICETYPE_CS20_SINGLE;
         });
         if (device == devices.end()) throw std::runtime_error("No CS20 found");
+        single = device->m_deviceType == SYDEVICETYPE_CS20_SINGLE;
         id = device->m_nDeviceID;
         check(OpenDevice(*device), "OpenDevice");
         opened = true;
