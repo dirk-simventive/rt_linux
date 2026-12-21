@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# Offline launcher for the extracted barn-pair package.
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ ${1:-} == --install ]]; then
+    apps="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
+    desktop=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
+    mkdir -p "$apps"
+    entry="$apps/cs20-pair.desktop"
+    cat > "$entry" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=CS20 Dual Live
+Comment=Open the single and dual frequency recorders
+Exec=/bin/bash "$PWD/start-both"
+Terminal=true
+Icon=camera-photo
+Categories=AudioVideo;Video;
+DESKTOP
+    if [[ -n "$desktop" && "$desktop" != "$HOME" ]]; then
+        mkdir -p "$desktop"
+        install -m 755 "$entry" "$desktop/cs20-pair.desktop"
+        gio set "$desktop/cs20-pair.desktop" metadata::trusted true 2>/dev/null ||
+            echo 'If prompted, right-click the desktop shortcut and select Allow Launching.'
+    fi
+    echo 'Installed CS20 Dual Live in Applications. Keep this folder in place.'
+    exit 0
+fi
+if ! python3 pair.py "$@"; then
+    if [[ -t 0 ]]; then
+        read -r -p 'Camera launch failed. Press Enter to close.' || true
+    fi
+    exit 1
+fi

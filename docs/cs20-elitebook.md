@@ -130,9 +130,16 @@ ports and run on the EliteBook desktop:
 ```bash
 cd ~/github
 tar -xzf barn-pair.tar.gz
-python3 barn-pair/pair.py --check
-python3 barn-pair/pair.py
+bash barn-pair/start-both --install
+./barn-pair/start-both --check
 ```
+
+After this one-time setup, open **CS20 Dual Live** from Applications or the
+desktop. If Ubuntu asks, right-click the desktop icon and select **Allow
+Launching**. The executable `~/github/barn-pair/start-both` also works
+directly. Keep the extracted folder in place. No network, Codex or MATLAB
+session is needed. The launcher uses the existing barn SDK, Python 3 and
+system OpenCV libraries. Close both viewers with Q before unplugging.
 
 Use the known single unit and the original dual unit with faulty EEPROM.
 Only the dual process loads the fallback hook. Wait for both previews.

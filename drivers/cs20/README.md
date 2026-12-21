@@ -375,6 +375,10 @@ CS20_DEPTH_MASK=1 CS20_UPSIDE_DOWN=0 bash drivers/cs20/run.sh --live
 
 ## Paired Live capture
 
+**Offline barn package** — After extraction, run `bash ~/github/barn-pair/start-both --install`
+once. Open **CS20 Dual Live** from Applications or the desktop, or run
+`~/github/barn-pair/start-both` directly. Keep the existing barn SDK installed.
+
 After linking Live, run `python3 drivers/cs20/pair.py --check` to verify
 dependencies, then `python3 drivers/cs20/pair.py` with both cameras connected.
 Use this launcher only for the single-frequency camera with normal calibration
