@@ -15,15 +15,22 @@ public:
 
     template<class CameraSource>
     void begin(const fs::path& root, CameraSource& camera, bool skipFarFrames, bool skipLocalJumps,
-               bool skipTornFrames, bool maskOperatingRange, Clock::time_point trigger = {})
+               bool skipTornFrames, bool maskOperatingRange, Clock::time_point trigger = {},
+               const std::string& pairId = {})
     {
         fs::create_directories(root);
-        const auto time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
-        std::ostringstream name;
-        name << std::put_time(std::localtime(&time), "%Y%m%d-%H%M%S");
-        for (unsigned suffix = 0;; ++suffix) {
-            directory = root / (name.str() + "-" + std::to_string(suffix));
-            if (fs::create_directory(directory)) break;
+        const char* mode = camera.singleFrequency() ? "single" : "dual";
+        if (!pairId.empty()) {
+            directory = root / (".pending-" + pairId) / mode;
+            if (!fs::create_directory(directory)) throw std::runtime_error("Duplicate camera in pair");
+        } else {
+            const auto time = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+            std::ostringstream name;
+            name << std::put_time(std::localtime(&time), "%Y%m%d-%H%M%S");
+            for (unsigned suffix = 0;; ++suffix) {
+                directory = root / (name.str() + "-" + std::to_string(suffix));
+                if (fs::create_directory(directory)) break;
+            }
         }
         SYIntrinsics k{};
         const bool calibrated = camera.intrinsics(k);
@@ -31,7 +38,7 @@ public:
         std::ofstream metadata(directory / "camera.txt");
         metadata << "width=320\nheight=240\nformat=uint16le row-major\n"
                  << "stream=" << (camera.streamType() == SYSTREAMTYPE_DEPTH ? "DEPTH" : "DEPTHIR") << "\n"
-                 << "cs20_frequency=" << (camera.singleFrequency() ? "single" : "dual") << '\n'
+                 << "cs20_frequency=" << mode << '\n'
                  << "sdk=4.2.5.0\n"
                  << "host_time=steady clock seconds relative to record start\n"
                  << "sdk_timestamp=raw SDK value\n"

@@ -10,6 +10,7 @@ read -ra opencv <<< "$(pkg-config --cflags --libs opencv4)"
 g++ "${flags[@]}" drivers/cs20/tracker/replay.cpp "$dir/cs20Step.a" "${opencv[@]}" -o "$dir/cs20_tracker"
 if [[ -f "$sdk/include/SYSDKInterface.h" ]]; then
     bash drivers/cs20/build.sh
-    g++ "${flags[@]}" -pthread -isystem "$sdk/include" drivers/cs20/tracker/live.cpp \
-        "$dir/cs20Step.a" "${opencv[@]}" -L"$sdk/lib" -Wl,-rpath,"$sdk/lib" -lSynexensSDK -o "$build/cs20-live"
+    read -ra qt <<< "$(pkg-config --cflags --libs Qt5Widgets)"
+    g++ "${flags[@]}" -fPIC -pthread -isystem "$sdk/include" drivers/cs20/tracker/live.cpp \
+        "$dir/cs20Step.a" "${opencv[@]}" "${qt[@]}" -L"$sdk/lib" -Wl,-rpath,"$sdk/lib" -lSynexensSDK -o "$build/cs20-live"
 fi

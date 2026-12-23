@@ -2,7 +2,10 @@
 #include "take.hpp"
 #include "detection.hpp"
 #include <thread>
+#include <optional>
 #include <sys/socket.h>
+#include <cerrno>
+#include "record_key.hpp"
 
 int main(int argc, char** argv) try {
     cv::setNumThreads(1); // Leave CPU time for SDK reconstruction.
@@ -46,12 +49,13 @@ int main(int argc, char** argv) try {
     };
     updateOrientation();
 
-    const char* title = peer < 0 ? "CS20 live" :
-                        (camera.singleFrequency() ? "CS20 single" : "CS20 dual");
+    const char* title = camera.singleFrequency() ? "CS20 single" : "CS20 dual";
     bool fullscreen = false;
+    std::optional<RecordKey> recordKey;
     std::vector<uint16_t> validDepths;
     if (show) {
         cv::namedWindow(title, cv::WINDOW_NORMAL | cv::WINDOW_KEEPRATIO | cv::WINDOW_GUI_NORMAL);
+        recordKey.emplace().install();
         cv::resizeWindow(title, W, H + footerHeight + (limit ? 0 : takeHeight));
         if (peer >= 0) cv::moveWindow(title, camera.singleFrequency() ? 60 : 440, 110);
         validDepths.reserve(W*H);
@@ -61,14 +65,23 @@ int main(int argc, char** argv) try {
     size_t skipped = 0;
     double total = 0, peak = 0, fps = 0;
     auto first = Clock::now(), last = first;
-    Clock::time_point lastSpace{}, lastFlip{}, lastExposure{};
-    bool quit = false;
+    Clock::time_point lastRecord{}, lastFlip{}, lastExposure{};
+    bool quit = false, pairReady = false, pairPending = false, closing = false;
+    auto notify = [&](const std::string& event) {
+        if (send(peer,event.data(),event.size(),MSG_NOSIGNAL | MSG_DONTWAIT) != ssize_t(event.size()))
+            throw std::runtime_error("Cannot contact paired launcher");
+    };
     while (!limit || n < limit) {
         unsigned lost = 0;
         auto beforeDrain = Clock::now();
         auto frames = camera.take(lost);
         // Persist the whole queue before masking or rotating the newest image.
+        const bool recording = take.active();
         take.update(frames,lost,beforeDrain);
+        if (peer >= 0 && recording && !take.active()) {
+            if (!take.frameCount()) throw std::runtime_error("Empty camera recording");
+            notify("done");
+        }
         if (quit && !take.active()) break;
         if (frames.empty()) {
             if (Clock::now()-last > std::chrono::seconds(5))
@@ -99,6 +112,7 @@ int main(int argc, char** argv) try {
             candidates += r.count > 0;
             measured += std::count(r.status,r.status+4,2) == 4;
             if (r.status[0] && r.status[1] && r.status[2] && r.status[3]) ++tracked;
+            if (n == 1 && peer >= 0) notify("ready");
             if (n == 1) std::cout << calibrationDownloadHook() << std::flush;
             if (show) {
                 auto text = cv::format("E: %d us  %.1f fps  %.2f ms  skipped %zu",exposure,fps,ms,skipped);
@@ -109,10 +123,12 @@ int main(int argc, char** argv) try {
                     const int top = view.rows;
                     cv::copyMakeBorder(view,view,0,takeHeight,0,0,cv::BORDER_CONSTANT,
                                        take.active() ? cv::Scalar(30,35,175) : cv::Scalar(51,80,25));
-                    footerText(view,take.status(),5,top+17,take.active() ? W-5 : 210);
+                    const auto status = peer >= 0 && !pairReady ? "Waiting for both cameras" :
+                        pairPending && !take.active() ? "Saving both cameras" : take.status();
+                    footerText(view,status,5,top+17,take.active() ? W-5 : 210);
                     if (!take.active()) {
                         footerText(view,upsideDown ? "F flip: 180 deg" : "F flip: 0 deg",215,top+17);
-                        footerText(view,take.lastTake(),5,top+37);
+                        if (!pairPending) footerText(view,take.lastTake(),5,top+37);
                     }
                 }
                 cv::imshow(title,view);
@@ -120,19 +136,36 @@ int main(int argc, char** argv) try {
         }
         if (show) {
             int key = cv::waitKeyEx(1);
-            // Only forward local keys. The peer must never echo a received event.
+            bool record = recordKey->take(key);
             if (peer >= 0) {
-                if (key == ' ' || key == 'e' || key == 'E') {
-                    const char command = static_cast<char>(key);
-                    if (send(peer,&command,1,MSG_NOSIGNAL | MSG_DONTWAIT) != 1)
-                        std::cerr << "Paired command could not be sent\n";
-                } else if (key < 0) {
-                    char command;
-                    auto received = recv(peer,&command,1,MSG_DONTWAIT);
-                    if (received == 1) key = command;
-                    if (received == 0) {
-                        std::cerr << "Other viewer closed. Controls are local.\n";
-                        peer = -1;
+                if (pairReady && !pairPending) {
+                    if (record) notify("record");
+                    else if (key == 'e' || key == 'E') notify("exposure");
+                }
+                record = false;
+                if (key == 'e' || key == 'E') key = -1;
+                char packet[128];
+                const auto length = recv(peer,packet,sizeof(packet),MSG_DONTWAIT);
+                if (length == 0 || (length < 0 && errno != EAGAIN && errno != EINTR))
+                    throw std::runtime_error("Paired launcher disconnected");
+                if (length > 0) {
+                    std::istringstream input(std::string(packet,length));
+                    std::string action;
+                    input >> action;
+                    if (action == "ready") pairReady = true;
+                    else if (action == "quit") break;
+                    else if (action == "exposure") key = 'e';
+                    else if (action == "saved") pairPending = false;
+                    else if (action == "start") {
+                        long long ns;
+                        std::string id;
+                        if (!(input >> ns >> id) || pairPending || !pairReady)
+                            throw std::runtime_error("Invalid paired start");
+                        const Clock::time_point start{std::chrono::nanoseconds(ns)};
+                        if (Clock::now() >= start || Clock::now()-last > std::chrono::milliseconds(500))
+                            throw std::runtime_error("Camera not ready at paired start");
+                        take.trigger(root,camera,upsideDown,maskRange,start,id);
+                        pairPending = true;
                     }
                 }
             }
@@ -143,12 +176,12 @@ int main(int argc, char** argv) try {
                                       fullscreen ? cv::WINDOW_FULLSCREEN : cv::WINDOW_NORMAL);
                 continue;
             }
-            if (key == ' ' && !limit && !quit && n) {
+            if (record && !limit && !quit && n) {
                 const auto now = Clock::now();
                 // Ignore OS key repeat, including repeats across a take boundary.
-                if (now-lastSpace > std::chrono::milliseconds(300))
+                if (now-lastRecord > std::chrono::milliseconds(300))
                     take.trigger(root,camera,upsideDown,maskRange,now);
-                lastSpace = now;
+                lastRecord = now;
             }
             if ((key == 'f' || key == 'F') && !limit && !take.active()) {
                 const auto now = Clock::now();
@@ -171,8 +204,13 @@ int main(int argc, char** argv) try {
             }
             if (key == 'r') reset = true;
             if (key == 'q' || key == 27 || cv::getWindowProperty(title,cv::WND_PROP_VISIBLE)<1) {
+                if (peer >= 0) {
+                    if (!closing) notify("quit");
+                    closing = true;
+                    continue;
+                }
                 if (!take.active()) break;
-                quit = true; // Finish the four-second take before exiting.
+                quit = true; // Finish the active take before exiting.
                 show = false;
             }
         }

@@ -21,19 +21,20 @@ int main(int argc, char** argv) {
     if (argc != 2 || !fs::create_directory(argv[1])) return 1;
     TestCamera camera;
     TimedTake take;
+    assert(take.status().find("RIGHT/SPACE  6 s") != std::string::npos);
     for (int i=0; i<100; ++i) {
         auto t = Clock::now();
         take.trigger(argv[1],camera,false,true,t);
         take.trigger(argv[1],camera,false,true,t+1s);
         std::deque<Frame> frames(4);
         for (int j=0; j<4; ++j) {
-            frames[j].received = t + (j/2)*4s - (1-j%2)*1ms;
+            frames[j].received = t + (j/2)*6s - (1-j%2)*1ms;
             frames[j].sdkTimestamp = j;
             frames[j].pixels.front() = 6000+j;
         }
-        take.update(frames,0,t+3999ms);
+        take.update(frames,0,t+5999ms);
         assert(take.active());
-        take.update({},0,t+4s);
+        take.update({},0,t+6s);
         assert(!take.active());
     }
     int count = 0;
@@ -46,7 +47,7 @@ int main(int argc, char** argv) {
         std::getline(csv,line);
         assert(line=="0,0,1");
         std::getline(csv,line);
-        assert(line=="1,3.999,2");
+        assert(line=="1,5.999,2");
         assert(!std::getline(csv,line));
         Frame frame{};
         for (int j=1; j<=2; ++j) {
@@ -60,11 +61,12 @@ int main(int argc, char** argv) {
             const auto eq = line.find('=');
             fields[line.substr(0,eq)] = line.substr(eq+1);
         }
-        assert(fields.at("saved_fps") == "0.5");
+        assert(fields.at("saved_fps") == "0.333333");
         assert(fields.at("fps_basis") == "requested_duration");
         assert(fields.at("gaps_over_100ms") == "1");
         std::ifstream metadata(dir/"camera.txt");
         std::string settings((std::istreambuf_iterator<char>(metadata)),{});
+        assert(settings.find("requested_seconds=6\n") != settings.npos);
         assert(settings.find("cs20_frequency=single\n") != settings.npos);
     }
     assert(count==100);
