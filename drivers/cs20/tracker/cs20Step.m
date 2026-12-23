@@ -8,12 +8,14 @@ end
 cam = struct('Fx',k(1),'Fy',k(2),'Cx',k(3),'Cy',k(4),'ImageSize',[240 320]);
 stage = td_depthContours(depth,false);
 z = stage.smooth;
-regions = td_depthRegions(z);
+regions = td_cleanLabels(td_depthRegions(z));
 tips = td_regionTips(regions,z);
 valid = td_validateTips(tips,regions,z,cam);
 centers = td_estimateTeatCenters(valid,regions,z,cam);
 points = centers.tipBottomCenterCam(centers.tipBottomValid,:);
-[identified,score] = td_identifyTeats(points);
+points = points(td_candidateFilter(points,cam,track.positions),:);
+eligible = td_identificationMask(points,cam);
+[identified,score] = td_identifyTeats(points(eligible,:));
 motion = td_udderOdometry(previous,z,track.positions,cam,119);
 previous = z;
 [pos,~,track,state] = td_trackTeats(track,points,identified,motion,true,true);

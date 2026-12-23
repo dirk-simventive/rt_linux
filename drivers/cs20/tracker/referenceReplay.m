@@ -35,12 +35,16 @@ while true
     depth(depth<=1) = NaN;
     stage = td_depthContours(depth);
     z = stage.smooth;
-    regions = td_depthRegions(z);
+    regions = td_cleanLabels(td_depthRegions(z));
     tips = td_regionTips(regions,z);
     validation = td_validateTips(tips,regions,z,cam);
     centers = td_estimateTeatCenters(validation,regions,z,cam);
     candidates = centers.tipBottomCenterCam(centers.tipBottomValid,:);
-    [identified,score] = td_identifyTeats(candidates);
+    tracked = nan(3,4);
+    if ~isempty(state), tracked = state.positions; end
+    candidates = candidates(td_candidateFilter(candidates,cam,tracked),:);
+    eligible = td_identificationMask(candidates,cam);
+    [identified,score] = td_identifyTeats(candidates(eligible,:));
     motion = nan(3,1);
     if ~isempty(state)
         [motion,~,~,half] = td_udderOdometry(previous,z,positions,cam,119,half);
