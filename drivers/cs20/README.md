@@ -272,10 +272,11 @@ detection functions, without arm, cord or cup constraints. It uses the recorded 
 180 degrees and no mask), uses the recorded pinhole intrinsics
 and treats raw values 0 and 1 as missing. Existing fallback calibration
 limitations still apply. The generated tracker holds one stream of state.
-Its interface is fixed size. Internally, bounded variable-size arrays remain.
-The build stages a local copy of td_regionTips with the existing candidate
-and image width limits made explicit for Coder. This keeps the shared model
-unchanged. Regenerate after model changes. Generated files and verification
+Its interface is fixed size, and it is built without dynamic memory: every
+array has a static bound, and buildTracker fails if the generated code
+contains a heap array or allocation. Below the image midline, only
+candidates within 60 mm of a tracked teat are kept (td_candidateFilter), so
+the candidate slots mostly hold upper-half candidates. Regenerate after model changes. Generated files and verification
 outputs stay under the ignored .local/cs20/tracker folder.
 
 For a camera-free orientation test, run
