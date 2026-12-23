@@ -47,7 +47,8 @@ the lid open. Check battery charge, clock and free disk space before leaving.
   factory calibration. For another camera, check calibration before using
   the default shortcut.
 - Record a moving target and use **Play last**. Check for torn frames.
-  In Live, press Space for a four-second take. Check frame counts and
+  In Live, press Right Arrow or Space for six seconds of recording. The original
+  barn snapshot still uses Space for four seconds. Check frame counts and
   queue drops. Compare with plain recording if the HP struggles.
 - Check takes in `~/github/recordings/cs20` for depth.u16le, frames.csv,
   camera.txt and summary.txt. Confirm uvcvideo_nodrop=0 and

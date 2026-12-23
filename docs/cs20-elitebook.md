@@ -111,9 +111,21 @@ native depth on a full transferred take before retiring the snapshot.
 
 ## Two-camera rehearsal
 
-The development laptop ran two native Live previews and saved paired takes.
-The EliteBook results above cover one camera. Its two-camera throughput is
-still unverified. Keep the existing barn snapshot in place. The transfer
+On 2026-12-22 the development laptop ran the extracted barn package with
+both real cameras at 290 µs. Software-generated Right Arrow events directed
+to the OpenCV windows started two six-second measurements. Each pair had
+a shared monotonic start, correct camera labels, increasing timestamps,
+complete 320×240 depth files, zero queue drops and no saved gaps over 100 ms.
+
+| Trigger window | Single frames | Dual frames | First frame offset between cameras |
+| --- | ---: | ---: | ---: |
+| Single | 147 | 135 | 17.7 ms |
+| Dual | 146 | 135 | 8.2 ms |
+
+The windows share a host time interval. The sensors run independently.
+Physical keyboard operation and saved throughput with this build on the
+EliteBook still need a field check. Keep the existing barn snapshot in place.
+The transfer
 package reuses its SDK and stores calibration caches in its own directory.
 
 On the development laptop with generated tracker inputs, run:
@@ -143,11 +155,11 @@ system OpenCV libraries. Close both viewers with Q before unplugging.
 
 Use the known single unit and the original dual unit with faulty EEPROM.
 Only the dual process loads the fallback hook. Wait for both previews.
-Tap Space once and verify both recording bars. Repeat at each exposure
-using E between takes. Press Q in each viewer when done. For each take in
+Tap Right Arrow or Space once and verify both recording bars. Repeat at each exposure
+using E between takes. Press Q once to close both viewers. For each take in
 `~/github/recordings/cs20`, check `cs20_frequency` and `sdk_integration_time`
 in `camera.txt`, then compare `saved_fps`, `queue_drops` and
 `gaps_over_100ms` in `summary.txt` against single-camera runs.
-Folder suffixes can swap. The two cameras are software triggered and have
+Each completed `*-pair` folder contains `single/` and `dual/`. The two cameras share a host start time and have
 independent frame clocks. If either stream stalls, check USB topology with
 `lsusb -t` and try different ports before repeating.

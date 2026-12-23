@@ -134,7 +134,7 @@ by the SDK when available. `summary.txt` contains the saved frame count and
 the number of frames dropped by the application's bounded callback queue.
 Check `gaps_over_100ms` for pauses between consecutive saved frames even
 when queue drops are zero. Rejected frames can also cause gaps. Live reports
-`saved_fps` as frames divided by four seconds (`fps_basis=requested_duration`).
+`saved_fps` as frames divided by six seconds (`fps_basis=requested_duration`).
 The plain recorder divides frame intervals by elapsed host time between the
 first and last saved frames (`fps_basis=host_span`). It omits the rate when
 there is no positive interval.
@@ -287,6 +287,7 @@ The angle in the viewer is the rotation applied to the native frame.
 
 ## Live CS20 tracking
 
+Building Live requires Qt 5 development files (`qtbase5-dev` on Ubuntu).
 With the SDK installed, the tracker build also links the live viewer and
 rebuilds the recorder and calibration hook. To reuse an existing generated
 library after a C++ change, run the following from the repository root.
@@ -294,6 +295,15 @@ library after a C++ change, run the following from the repository root.
 ```bash
 bash drivers/cs20/tracker/link.sh
 bash drivers/cs20/run.sh --live
+```
+
+To test Right Arrow and Space with focus on the window and on the image, run
+the Qt keyboard test without a camera.
+
+```bash
+g++ -std=c++17 -fPIC drivers/cs20/tracker/test_record_key.cpp \
+    $(pkg-config --cflags --libs opencv4 Qt5Widgets Qt5Test) -o .local/cs20/tracker/test_record_key
+QT_QPA_PLATFORM=offscreen .local/cs20/tracker/test_record_key
 ```
 
 Live renders native 320×240 depth with controls in a separate footer.
@@ -320,7 +330,25 @@ g++ -std=c++17 -I"$root/extern/include" -I.local/cs20/tracker \
 ### Measurement day
 
 Close other camera applications, check that `cat /sys/module/uvcvideo/parameters/nodrop`
-prints `0`, then run `bash drivers/cs20/run.sh --live` from the repository root.
+prints `0`, then choose one command from the repository root.
+
+```bash
+python3 drivers/cs20/pair.py --single
+python3 drivers/cs20/pair.py --dual
+```
+
+Each opens only the selected camera, even with both connected. The single
+uses normal calibration. Allow about 25 seconds for a cold cache before
+measuring. The dual command assumes the original unit with faulty EEPROM
+and uses the calibration bypass. Both start at 290 µs with the range mask
+off. Press **E** between takes to cycle 290 → 145 → 580 → 290 µs.
+In the updated offline package use `python3 ~/github/barn-pair/pair.py --single`
+or `python3 ~/github/barn-pair/pair.py --dual`. The same flags work with
+`~/github/barn-pair/start-both`. Omit the flag for synchronized capture.
+The original positional arguments `single`, `dual` and `both` still work.
+Individual mode saves all queued frames at the camera's delivered rate.
+The camera type is recorded in `camera.txt` as `cs20_frequency`.
+
 Drag the live window edges to resize it or use the title bar to maximize it.
 **F11** toggles full screen and **Esc** leaves full screen. **Depth p1**
 shows the first percentile of valid displayed depths in millimetres, including
@@ -334,21 +362,22 @@ the current rotation. Set `CS20_UPSIDE_DOWN=0` for the previous zero-rotation
 startup. The writer preserves native pixels and records the selected rotation
 in `camera.txt` for replay.
 
-1. Focus the live window and tap **Space**. The red bar shows the remaining
+1. Focus the live window and tap **Right Arrow** or **Space**. The red bar shows the remaining
    time and number of frames captured. Tracking runs continuously, even
    between takes. No lock is required to record.
-2. After four seconds the green bar shows the session count, last folder,
+2. After six seconds the green bar shows the session count, last folder,
    frame count and any queue drops. Check for drops or a low frame count.
    Additional triggers during recording are ignored.
-3. Tap **Space** for the next measurement. **R** resets tracking.
+3. Tap **Right Arrow** or **Space** for the next measurement. **R** resets tracking.
    **Q** or windowed **Esc** exits after finishing any active take.
 
-Each press creates `../recordings/cs20/YYYYMMDD-HHMMSS-0/` using local time.
+In individual mode each press creates `../recordings/cs20/YYYYMMDD-HHMMSS-0/` using local time.
 The suffix increments on collisions. The writer stores all queued native
-depth frames received in the four-second interval starting at the trigger,
+depth frames received in the six-second interval starting at the trigger,
 including frames skipped by the preview. It saves `depth.u16le`, `frames.csv`,
 `camera.txt` and `summary.txt`. A missing summary indicates an unfinished
-take. At 22.5 fps expect about 90 frames per take and 1.4 GB for 100 takes.
+take. At 24.4 fps expect about 146 frames per single-frequency take
+(2.25 GB for 100 takes). At 22.5 fps expect about 135 frames per dual take.
 Check the first recording with the standalone replay before continuing.
 
 For a finite test without a window, run
@@ -364,7 +393,7 @@ timestamps and can include USB or application delays. Detection timing
 excludes capture and rendering. Constellation frames can include predicted
 positions. The all_measured counter requires four current matches.
 
-The live depth mask defaults to `CS20_DEPTH_MASK=1`. This replaces values
+With `run.sh --live` the live depth mask defaults to `CS20_DEPTH_MASK=1`. This replaces values
 outside 180–1500 mm with zero before detection and display. Both endpoints
 are included. Set `CS20_DEPTH_MASK=0` to disable it. The mask leaves recorded pixels and SDK settings unchanged.
 `CS20_UPSIDE_DOWN=0` means no software rotation, regardless of port position.
@@ -386,10 +415,28 @@ and the known dual-frequency unit with faulty EEPROM. The launcher selects
 each SDK type explicitly, separates caches and enables the bypass only on
 the dual unit. It starts at 290 µs with the preview depth mask off.
 
-Wait for both previews before tapping Space for two four-second takes.
+Run `python3 ~/github/barn-pair/pair.py both` on the updated barn laptop.
+Wait until both previews show **RIGHT/SPACE**. Tap **Right Arrow** or **Space** in either
+window to record both cameras. Both writers use the same six-second host
+time window starting 200 ms after the launcher receives the request.
+The cameras have independent sensor clocks. Compare `host_seconds` in the
+two CSV files to align frames. Frame counts may differ.
+
+For example, one completed measurement contains both directories below.
+
+```text
+~/github/recordings/cs20/20261222-101454-0-pair/single/
+~/github/recordings/cs20/20261222-101454-0-pair/dual/
+```
+
+Each has its own native depth file, frame timestamps, summary and
+`camera.txt` with `cs20_frequency`, `pair_id` and `pair_start_monotonic_ns`.
+For replay, select the single or dual subdirectory. The launcher renames
+the hidden `.pending-...` folder only after both writers close nonempty
+takes. An interrupted pair stays hidden for inspection. Check both summaries
+for gaps and queue drops. If a viewer fails, restart both.
+
 E cycles 290 → 145 → 580 → 290 µs between takes in both windows.
-F flips one window. Q closes one window. Once either viewer exits, the
-other handles keys locally. Check both recording bars and saved files.
-Triggers travel over a local socket and do not synchronize sensor clocks.
+F flips one window. Q finishes any active pair and closes both windows.
 See the [EliteBook rehearsal](../../docs/cs20-elitebook.md#two-camera-rehearsal)
 for packaging and testing.

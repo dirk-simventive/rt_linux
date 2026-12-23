@@ -266,6 +266,92 @@ The default calibration is still not this unit's own. Using the correct
 intrinsics requires the factory calibration file from the manufacturer or
 an accepted local cache.
 
+## Dual-frequency acquisition timing on two hosts, 2026-12-21
+
+The same original dual-frequency unit had occasional long gaps on the
+development laptop and frequent ones on the EliteBook. The single-frequency
+unit held 24.4 Hz with no interval over 100 ms on either host. Each host
+had 120 s of measured callbacks per camera.
+
+The local handoff diagnostic at checkout `86c6274` used SDK 4.2.5.0,
+integration 290, `uvcvideo nodrop=0`, the dual calibration bypass and a
+warm single cache. The development laptop (Core Ultra 9 275HX, Linux
+7.0.0-44-generic) had the dual unit directly on USB 3-3 and the single
+through a hub on 3-1.2, both at 480 Mb/s on the same xHCI bus.
+These are headless SDK callback measurements with ioctl tracing.
+No preview, detection or recording ran.
+
+Each row covers 20 s of dual callbacks. In paired runs both processes used
+the indicated mode. The single ran for 30 s and its measured window covered
+the entire dual window on the development laptop, starting 3.3–4.0 s earlier
+and ending 6.0–6.7 s later. Gaps are callback intervals over 100 ms.
+
+| Dual run | EliteBook Hz | Dev Hz | EliteBook p95 ms | Dev p95 ms | Dev max ms | EliteBook gaps | Dev gaps |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Alone before | 19.3 | 22.4 | 110.1 | 45.4 | 133.2 | 30 | 1 |
+| Paired depth, filter on | 16.3 | 22.4 | 131.7 | 45.4 | 132.7 | 56 | 1 |
+| Paired RAW | 18.1 | 22.4 | 127.0 | 45.5 | 131.7 | 41 | 1 |
+| Paired depth, filter off | 17.1 | 22.5 | 123.1 | 45.5 | 46.3 | 50 | 0 |
+| Paired depth, filter on again | 17.7 | 22.4 | 118.4 | 45.3 | 112.0 | 46 | 1 |
+| Alone after | 18.7 | 22.2 | 118.9 | 45.4 | 133.1 | 32 | 3 |
+
+On the development laptop the single initially ran at 9.16 Hz with a
+cold cache and reached 24.4 Hz by the final 15 s of a separate 35 s warmup.
+In the matrix the first kernel timestamp followed STREAMON by about 1.5 s
+(dual) or 1.6 s (single). The diagnostic excluded startup and a three-second
+warmup. Depth queue drop counters were already nonzero at the first sample
+and never increased afterwards. RAW only logged timestamps. The SDK reported
+the requested filter states and the expected dual calibration fallback.
+
+All 7 development and 255 EliteBook long dual intervals contained a
+successful dequeue following a gap over 33 ms. The kernel timestamp
+median was 22.2 ms on both hosts. Development kernel rates were 44.9–45.1
+buffers/s versus 41.2–43.2 on the EliteBook. On the development laptop
+six kernel intervals stretched to 44.4 ms and one to 66.6 ms. All decoded
+dual buffers returned full size without an error flag.
+
+### Does the tearing fix cost frames?
+
+Yes, when buffers go missing. With no loss the dual stream produces one
+callback per two 22.19 ms phase buffers, or 22.54 Hz. That baseline is
+already below the single unit's 24.4 Hz. In the development matrix, the
+seven long gaps accounted for about 14 missing callbacks. A typical 133 ms
+interval replaces three normal intervals. In other cases a roughly 111 ms
+interval and a nearby 66 ms interval together cost two callbacks.
+This is consistent with the overlapping RAW pairs described above.
+
+A second development run used a local ioctl wrapper to log successful
+V4L2 sequence numbers, byte counts and timestamps without strace. Dual
+depth ran for 90 s at 22.38 Hz with the filter on. The single ran for
+50 s inside that window. Eight individual dual sequence numbers were
+missing. Each skip coincided with roughly double the normal kernel buffer
+interval. All seven callback gaps over 100 ms contained a skip. The other
+skip fell in a 66 ms interval. All eight skips occurred outside the
+single's measured window, four during its startup before its first buffer.
+The single had no sequence gaps. All delivered buffers were full size.
+
+Across the dual run, 2,013 callback intervals spanned 89.945 s, enough
+for 2,027 intervals at the measured phase cadence. Summing the excess
+duration of intervals over 55 ms gives the same 14 lost callback periods.
+The stream kept its normal cadence between losses.
+
+As a cross-check, applying two lost callbacks per long gap to the EliteBook
+summary predicts about 18.3 Hz (22.54 − 2 × 255 / 120), close to the observed
+17.9 Hz mean. This estimate cannot account exactly for clustered losses
+or longer stalls. Only summary data were available from that host.
+
+The evidence links the lower throughput to missing phase buffers upstream
+of depth processing. Earlier captures with error delivery enabled directly
+linked short buffers to tearing. With `nodrop=0` those rejected bytes and
+flags are invisible to the SDK, so sequence gaps alone cannot prove every
+omission was a short transfer. Keep the fix enabled. The large difference
+between hosts and the gaps with the dual alone argue against a fixed camera
+rate limit or a requirement for two simultaneous streams. USB saturation,
+cabling, controller scheduling and device-side loss remain unresolved.
+For the next EliteBook test, correlate sequence gaps with kernel UVC error
+and short-frame diagnostics, holding camera, cable and port fixed before
+varying the port or controller. Compare startup separately from steady use.
+
 ## Resume at the next CS20 bench session
 
 1. Check that `cat /sys/module/uvcvideo/parameters/nodrop` prints `0` and
