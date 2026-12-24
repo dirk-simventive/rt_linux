@@ -20,7 +20,7 @@ gates = [1 1 1];
 spec = getenv('CS20_GATES');
 for i = 1:min(3,strlength(spec)), gates(i) = spec(i)=='1'; end
 % Same start state and calls as cs20Step.
-state = struct('positions',nan(3,4),'shape',nan(3,4),'age',0);
+state = td_trackTeats();
 previous = nan(240,320,'single');
 persist = td_candidatePersistence();
 positions = nan(3,4);
@@ -55,7 +55,8 @@ while true
     end
     eligible = td_identificationMask(candidates,cam);
     [identified,score] = td_identifyTeats(candidates(eligible,:));
-    [positions,~,state,flags] = td_trackTeats(state,candidates,identified,motion,true,true);
+    [positions,~,state,flags] = td_trackTeats(state,candidates,identified,motion,true,true, ...
+        false,zeros(0,6),false(0,1),cam);
     [udder,u] = td_udderWindow(z,positions,cam);
     xyz = nan(3,69);
     xyz(:,1:5+size(candidates,1)) = [positions udder candidates.'];
