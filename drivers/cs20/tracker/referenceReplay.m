@@ -15,9 +15,11 @@ if rotate
 end
 f = fopen(fullfile(folder,'depth.u16le'),'r','ieee-le');
 cleanup = onCleanup(@()fclose(f));
-state = [];
+% Same start state and calls as cs20Step.
+state = struct('positions',nan(3,4),'shape',nan(3,4),'age',0);
+previous = nan(240,320,'single');
+persist = td_candidatePersistence();
 positions = nan(3,4);
-half = [];
 rows = [];
 while true
     raw = fread(f,[320 240],'*uint16');
@@ -40,17 +42,13 @@ while true
     validation = td_validateTips(tips,regions,z,cam);
     centers = td_estimateTeatCenters(validation,regions,z,cam);
     candidates = centers.tipBottomCenterCam(centers.tipBottomValid,:);
-    tracked = nan(3,4);
-    if ~isempty(state), tracked = state.positions; end
-    candidates = candidates(td_candidateFilter(candidates,cam,tracked),:);
+    motion = td_udderOdometry(previous,z,state.positions,cam,119);
+    previous = z;
+    [candidates,persist] = td_candidatePersistence(persist,candidates,motion);
+    candidates = candidates(td_candidateFilter(candidates,cam,state.positions),:);
     eligible = td_identificationMask(candidates,cam);
     [identified,score] = td_identifyTeats(candidates(eligible,:));
-    motion = nan(3,1);
-    if ~isempty(state)
-        [motion,~,~,half] = td_udderOdometry(previous,z,positions,cam,119,half);
-    end
-    previous = z;
-    [positions,~,state,flags] = td_trackTeats(state,candidates,identified,motion,true);
+    [positions,~,state,flags] = td_trackTeats(state,candidates,identified,motion,true,true);
     [udder,u] = td_udderWindow(z,positions,cam);
     xyz = nan(3,69);
     xyz(:,1:5+size(candidates,1)) = [positions udder candidates.'];
