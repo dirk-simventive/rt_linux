@@ -9,7 +9,7 @@ cfg.EnableDynamicMemoryAllocation = false;
 cfg.EnableOpenMP = false;
 cfg.GenerateReport = false;
 out = fullfile(pwd,'.local','cs20','tracker');
-codegen('-config',cfg,'cs20Step','-args',{zeros(240,320,'single'),zeros(1,4),true},'-d',out);
+codegen('-config',cfg,'cs20Step','-args',{zeros(240,320,'single'),zeros(1,4),true,zeros(1,3)},'-d',out);
 % Without dynamic memory every array has a static bound; fail if any
 % heap-allocated array type or allocation call appears anyway.
 files = [dir(fullfile(out,'*.cpp')); dir(fullfile(out,'*.h'))];

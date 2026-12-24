@@ -371,6 +371,16 @@ in `camera.txt` for replay.
    Additional triggers during recording are ignored.
 3. Tap **Right Arrow** or **Space** for the next measurement. **R** resets tracking.
    **Q** or windowed **Esc** exits after finishing any active take.
+4. TEMP teat gates: **1** toggles *one side free* (background at least
+   40 mm farther beside one side of the teat), **2** the *shape checks*
+   (3D fit at most 12 mm RMS, tip-to-axis gap at most 6 mm, diameter
+   spread at most 0.55), and **3** the *midline filter* (drop every
+   candidate below the midline unless it lies within 60 mm of a tracked
+   teat). The green bar shows each gate green when on, and the terminal
+   prints every change. All three start on; set `CS20_GATES=001` for
+   example to start with gates 1 and 2 off, as before. The
+   gates change processing only, not the recorded depth, so replay any
+   take with `CS20_GATES` to compare.
 
 In individual mode each press creates `../recordings/cs20/YYYYMMDD-HHMMSS-0/` using local time.
 The suffix increments on collisions. The writer stores all queued native

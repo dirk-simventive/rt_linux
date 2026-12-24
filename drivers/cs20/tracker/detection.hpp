@@ -92,7 +92,22 @@ inline cv::Mat singleFrequencyDepth(const cv::Mat& depth) {
 
 // Both sources supply native row-major depth in mm.
 // Convert in place for display and pack upright MATLAB column-major input.
-inline Result detect(cv::Mat& depth,const double* k,bool reset,double& ms,bool upsideDown=true,bool singleFrequency=false) {
+// TEMP gates [one side free, shape checks, midline filter], each 0 or 1.
+struct Gates {
+    double on[3]{1,1,1};
+    // CS20_GATES="111" sets the start state; missing digits keep their default.
+    static Gates fromEnvironment() {
+        Gates g;
+        if (const char* spec = std::getenv("CS20_GATES"))
+            for (int i = 0; i < 3 && spec[i]; ++i) g.on[i] = spec[i] == '1';
+        return g;
+    }
+    std::string text() const {
+        return cv::format("gates free %d shape %d midline %d",int(on[0]),int(on[1]),int(on[2]));
+    }
+};
+
+inline Result detect(cv::Mat& depth,const double* k,bool reset,double& ms,bool upsideDown=true,bool singleFrequency=false,const Gates& gates={}) {
     std::array<float,W*H> input;
     if (upsideDown) cv::flip(depth,depth,-1);
     auto before=Clock::now();
@@ -102,7 +117,7 @@ inline Result detect(cv::Mat& depth,const double* k,bool reset,double& ms,bool u
         input[x*H+y]=z<=1?NAN:float(z);
     }
     Result r;
-    cs20Step(input.data(),k,reset,r.xyz,r.status,&r.score,&r.count);
+    cs20Step(input.data(),k,reset,gates.on,r.xyz,r.status,&r.score,&r.count);
     ms=std::chrono::duration<double,std::milli>(Clock::now()-before).count();
     return r;
 }

@@ -1,5 +1,6 @@
-function [xyz,status,score,count] = cs20Step(depth,k,restart) %#codegen
+function [xyz,status,score,count] = cs20Step(depth,k,restart,gates) %#codegen
 % Upright optical mm, columns T1:T4, udder, then candidate tips.
+% TEMP gates = [oneSideFree shapeChecks midlineFilter], each 0 or 1.
 persistent previous track persist
 if isempty(previous) || restart
     previous = nan(240,320,'single');
@@ -11,13 +12,16 @@ stage = td_depthContours(depth,false);
 z = stage.smooth;
 regions = td_cleanLabels(td_depthRegions(z));
 tips = td_regionTips(regions,z);
-valid = td_validateTips(tips,regions,z,cam);
+valid = td_validateTips(tips,regions,z,cam, ...
+    struct('oneSideFree',gates(1),'shapeChecks',gates(2)));
 centers = td_estimateTeatCenters(valid,regions,z,cam);
 points = centers.tipBottomCenterCam(centers.tipBottomValid,:);
 motion = td_udderOdometry(previous,z,track.positions,cam,119);
 previous = z;
 [points,persist] = td_candidatePersistence(persist,points,motion);
-points = points(td_candidateFilter(points,cam,track.positions),:);
+if gates(3)~=0  % below the midline only within 60 mm of a tracked teat
+    points = points(td_candidateFilter(points,cam,track.positions),:);
+end
 eligible = td_identificationMask(points,cam);
 [identified,score] = td_identifyTeats(points(eligible,:));
 [pos,~,track,state] = td_trackTeats(track,points,identified,motion,true,true);

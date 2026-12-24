@@ -15,6 +15,10 @@ if rotate
 end
 f = fopen(fullfile(folder,'depth.u16le'),'r','ieee-le');
 cleanup = onCleanup(@()fclose(f));
+% TEMP gates [oneSideFree shapeChecks midlineFilter] from CS20_GATES, e.g. 111.
+gates = [1 1 1];
+spec = getenv('CS20_GATES');
+for i = 1:min(3,strlength(spec)), gates(i) = spec(i)=='1'; end
 % Same start state and calls as cs20Step.
 state = struct('positions',nan(3,4),'shape',nan(3,4),'age',0);
 previous = nan(240,320,'single');
@@ -39,13 +43,16 @@ while true
     z = stage.smooth;
     regions = td_cleanLabels(td_depthRegions(z));
     tips = td_regionTips(regions,z);
-    validation = td_validateTips(tips,regions,z,cam);
+    validation = td_validateTips(tips,regions,z,cam, ...
+        struct('oneSideFree',gates(1),'shapeChecks',gates(2)));
     centers = td_estimateTeatCenters(validation,regions,z,cam);
     candidates = centers.tipBottomCenterCam(centers.tipBottomValid,:);
     motion = td_udderOdometry(previous,z,state.positions,cam,119);
     previous = z;
     [candidates,persist] = td_candidatePersistence(persist,candidates,motion);
-    candidates = candidates(td_candidateFilter(candidates,cam,state.positions),:);
+    if gates(3)~=0
+        candidates = candidates(td_candidateFilter(candidates,cam,state.positions),:);
+    end
     eligible = td_identificationMask(candidates,cam);
     [identified,score] = td_identifyTeats(candidates(eligible,:));
     [positions,~,state,flags] = td_trackTeats(state,candidates,identified,motion,true,true);

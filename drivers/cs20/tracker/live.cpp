@@ -60,6 +60,8 @@ int main(int argc, char** argv) try {
         if (peer >= 0) cv::moveWindow(title, camera.singleFrequency() ? 60 : 440, 110);
         validDepths.reserve(W*H);
     }
+    Gates gates = Gates::fromEnvironment();
+    std::cout << gates.text() << std::endl;
     bool reset = true;
     int n = 0, tracked = 0, gaps = 0, candidates = 0, measured = 0, startup = 0;
     size_t skipped = 0;
@@ -104,7 +106,7 @@ int main(int argc, char** argv) try {
                     if (z < minDepthMm || z > maxDepthMm) z = 0;
             }
             double ms;
-            auto r = detect(depth,k,reset || dt > 0.5,ms,upsideDown,camera.singleFrequency());
+            auto r = detect(depth,k,reset || dt > 0.5,ms,upsideDown,camera.singleFrequency(),gates);
             reset = false;
             total += ms;
             peak = std::max(peak,ms);
@@ -128,8 +130,13 @@ int main(int argc, char** argv) try {
                     footerText(view,status,5,top+17,take.active() ? W-5 : 210);
                     if (!take.active()) {
                         footerText(view,upsideDown ? "F flip: 180 deg" : "F flip: 0 deg",215,top+17);
-                        if (!pairPending) footerText(view,take.lastTake(),5,top+37);
+                        if (!pairPending) footerText(view,take.lastTake(),5,top+37,150);
                     }
+                    // TEMP gate switches: green when on.
+                    const char* names[] = {"1 Free","2 Shape","3 Midline"};
+                    for (int i = 0; i < 3; ++i)
+                        footerText(view,names[i],155+55*i,top+37,155+55*i+52,
+                                   gates.on[i] ? cv::Scalar(80,255,90) : cv::Scalar(130,130,130));
                 }
                 cv::imshow(title,view);
             }
@@ -201,6 +208,10 @@ int main(int argc, char** argv) try {
                     reset = true;
                 }
                 lastExposure = now;
+            }
+            if (key >= '1' && key <= '3') {
+                gates.on[key-'1'] = !gates.on[key-'1'];
+                std::cout << gates.text() << std::endl;
             }
             if (key == 'r') reset = true;
             if (key == 'q' || key == 27 || cv::getWindowProperty(title,cv::WND_PROP_VISIBLE)<1) {

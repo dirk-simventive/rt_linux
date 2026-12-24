@@ -49,6 +49,7 @@ int main(int argc,char** argv) try {
        (argc==4 && std::string(argv[3])!="--csv"))
         throw std::runtime_error("Usage: cs20_tracker --replay DIRECTORY [--csv | --snapshot FRAME FILE.png]");
     Recording rec(argv[2]);
+    const Gates gates = Gates::fromEnvironment();
     size_t frame=argc==6?std::stoul(argv[4]):0;
     if(argc==6 && (!frame || frame>rec.times.size() || fs::exists(argv[5])))
         throw std::runtime_error("Specify a valid one-based frame and new PNG filename");
@@ -63,7 +64,7 @@ int main(int argc,char** argv) try {
             throw std::runtime_error("Short depth read");
         double ms;
         if (rec.mask) depth.setTo(0, (depth < 180) | (depth > 1500));
-        auto r=detect(depth,rec.k,n==0 || reset,ms,rec.rotate,rec.single);
+        auto r=detect(depth,rec.k,n==0 || reset,ms,rec.rotate,rec.single,gates);
         reset=false;
         total+=ms;
         if(csv){r.dump(); ++n; continue;}
